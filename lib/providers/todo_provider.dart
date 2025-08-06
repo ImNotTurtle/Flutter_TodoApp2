@@ -1,5 +1,6 @@
 import 'dart:developer';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/services/supabase_service.dart';
@@ -29,6 +30,11 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     state = AsyncData([...previousState, item]);
   }
 
+  void addTodo(TodoItem todo){
+    final previousState = state.valueOrNull ?? [];
+    state = AsyncData([...previousState, todo]);
+  }
+
   void deleteTodo(String todoId) {
     final items = state.valueOrNull ?? [];
     state = AsyncData(items.where((item) => item.id != todoId).toList());
@@ -56,7 +62,45 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     final index = items.indexWhere((todo) => todo.id == id);
     if (index != -1) {
       items[index].title = newTitle;
-      // Không cần gán lại state vì đây là thay đổi trực tiếp, không phải là thay đổi cấu trúc list
+    }
+  }
+
+  void updateTodo(
+    String id, {
+    String? newTitle,
+    bool? isCompleted,
+    bool? includeTime,
+    DateTime? newDate,
+    TimeOfDay? newTime,
+    bool rebuild = false,
+  }) {
+    final items = state.valueOrNull;
+    if (items == null) return;
+
+    final index = items.indexWhere((todo) => todo.id == id);
+    if (index == -1) return;
+    final updatedItem = items[index].copyWith(
+      title: newTitle,
+      isCompleted: isCompleted,
+      includeTime: includeTime,
+      date: newDate,
+    );
+
+    // Xử lý TimeOfDay riêng vì nó là một setter
+    if (newTime != null) {
+      updatedItem.time = newTime;
+    }
+
+    // Dựa vào cờ 'rebuild' để quyết định hành động
+    if (rebuild) {
+      // Tạo một danh sách mới từ danh sách cũ
+      final newItems = List<TodoItem>.from(items);
+      // Thay thế item cũ bằng item đã cập nhật
+      newItems[index] = updatedItem;
+      // Gán danh sách mới cho state để Riverpod thông báo cho UI
+      state = AsyncData(newItems);
+    } else {
+      items[index] = updatedItem;
     }
   }
 
@@ -97,6 +141,10 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
       // (Tùy chọn) Ném lại lỗi để UI có thể hiển thị thông báo
       state = AsyncError(e, stackTrace);
     }
+  }
+
+  TodoItem? findTodoById(String id){
+    return state.value?.firstWhere((item) => item.id == id);
   }
 
   Future<void> saveChanges() async {

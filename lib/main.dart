@@ -6,7 +6,7 @@ void main() {
   //build: flutter build windows -t lib/main_desktop.dart
   // const String targetPlatform = 'web';
   //build: flutter build web -t lib/main_web.dart
-  //deploy: vercel build/web --prod
+  //deploy: vercel build/web --prod4
 
   // Dựa vào giá trị của biến, gọi hàm main tương ứng
   switch (targetPlatform) {

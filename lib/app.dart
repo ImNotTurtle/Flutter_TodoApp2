@@ -27,9 +27,9 @@ class MyApp extends StatelessWidget {
 
         // Theme cho chế độ tối
         darkTheme: ThemeData(
-          primarySwatch: Colors.indigo,
+          primarySwatch: Colors.deepPurple,
           colorScheme: ColorScheme.fromSeed(
-            seedColor: Colors.indigo,
+            seedColor: Colors.deepPurple,
             brightness: Brightness.dark,
           ),
           useMaterial3: true,

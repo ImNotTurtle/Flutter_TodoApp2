@@ -14,6 +14,9 @@ class TodoList extends ConsumerWidget {
     required this.onDiscard,
     required this.onAddTodo,
     this.mobileDrawer,
+    // 1. Thêm các tham số mới
+    required this.isSidebarVisible,
+    required this.onToggleSidebar,
   });
 
   final bool isEditable;
@@ -23,6 +26,9 @@ class TodoList extends ConsumerWidget {
   final VoidCallback onDiscard;
   final VoidCallback onAddTodo;
   final Widget? mobileDrawer;
+  // 1. Thêm các tham số mới
+  final bool isSidebarVisible;
+  final VoidCallback onToggleSidebar;
 
   Widget _buildEditSaveButton() {
     return Tooltip(
@@ -75,6 +81,7 @@ class TodoList extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(title),
+        // 2. Cập nhật logic cho nút leading
         leading: isMobile
             ? Builder(
                 builder: (context) => IconButton(
@@ -83,7 +90,11 @@ class TodoList extends ConsumerWidget {
                   onPressed: () => Scaffold.of(context).openDrawer(),
                 ),
               )
-            : null,
+            : IconButton(
+                icon: Icon(isSidebarVisible ? Icons.menu_open : Icons.menu),
+                tooltip: isSidebarVisible ? 'Hide Sidebar' : 'Show Sidebar',
+                onPressed: onToggleSidebar,
+              ),
         actions: [
           _buildDiscardButton(),
           _buildEditSaveButton(),
@@ -123,6 +134,9 @@ class TodoList extends ConsumerWidget {
                   );
                 },
                 onReorder: (oldIndex, newIndex) {
+                  if (newIndex > oldIndex) {
+                    newIndex -= 1;
+                  }
                   ref.read(todoProvider(groupId).notifier).moveTodo(oldIndex, newIndex);
                 },
               )

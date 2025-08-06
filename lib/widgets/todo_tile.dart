@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:intl/intl.dart';
 import 'package:todo_app/providers/todo_provider.dart';
-import 'package:todo_app/widgets/date_time_selector.dart';
+import 'package:todo_app/screens/add_edit_todo_item_screen.dart';
 import 'package:todo_app/widgets/todo_task_time_widget.dart';
 
-class TodoTile extends ConsumerStatefulWidget {
+/// Widget hiển thị một mục công việc trong danh sách.
+/// Logic đã được đơn giản hóa, không còn các class con riêng biệt.
+class TodoTile extends ConsumerWidget {
   const TodoTile({
     super.key,
     required this.displayIndex,
@@ -20,59 +22,104 @@ class TodoTile extends ConsumerStatefulWidget {
   final String groupId;
   final bool editable;
 
-  @override
-  ConsumerState<TodoTile> createState() => _TodoTileState();
-}
+  /// Hiển thị dialog chỉnh sửa (hiện tại là placeholder).
+  void _showEditDialog(BuildContext context, TodoItem todo) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder:
+            (context) => AddEditTodoItemScreen.edit(
+              todoId: todo.id,
+              groupId: todo.groupId,
+            ),
+      ),
+    );
+  }
 
-class _TodoTileState extends ConsumerState<TodoTile> {
-  late final TextEditingController _titleController;
-  final FocusNode _focusNode = FocusNode();
-  bool _isEditingTitle = false;
+  /// Hiển thị dialog xác nhận xóa.
+  void _showDeleteConfirmationDialog(
+    BuildContext context,
+    TodoItem todo,
+    TodoNotifier notifier,
+  ) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: const Text('Confirm Deletion'),
+            content: Text('Bạn có chắc muốn xóa "${todo.title}"?'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Không'),
+              ),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Có, Xóa'),
+              ),
+            ],
+          ),
+    );
 
-  @override
-  void initState() {
-    super.initState();
-    // 1. Khởi tạo controller rỗng, việc đồng bộ sẽ diễn ra trong hàm build
-    _titleController = TextEditingController();
+    if (confirm == true) {
+      notifier.deleteTodo(todo.id);
+    }
+  }
 
-    _focusNode.addListener(() {
-      if (!_focusNode.hasFocus && _isEditingTitle) {
-        setState(() {
-          _isEditingTitle = false;
-        });
-      }
-    });
+  /// Hiển thị menu tùy chọn Edit/Delete.
+  void _showOptionsMenu(
+    BuildContext context,
+    TodoItem todo,
+    TodoNotifier notifier,
+  ) {
+    // context ở đây là của Builder, giúp xác định đúng vị trí của nút IconButton
+    final RenderBox button = context.findRenderObject() as RenderBox;
+    // SỬA LỖI: Truy cập vào context của OverlayState để tìm RenderObject
+    final RenderBox overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox;
+    final position = RelativeRect.fromRect(
+      Rect.fromPoints(
+        button.localToGlobal(Offset.zero, ancestor: overlay),
+        button.localToGlobal(
+          button.size.bottomRight(Offset.zero),
+          ancestor: overlay,
+        ),
+      ),
+      Offset.zero & overlay.size,
+    );
+
+    showMenu(
+      context: context,
+      position: position,
+      items: [
+        PopupMenuItem(
+          onTap: () => _showEditDialog(context, todo),
+          child: const ListTile(leading: Icon(Icons.edit), title: Text('Edit')),
+        ),
+        PopupMenuItem(
+          onTap: () => _showDeleteConfirmationDialog(context, todo, notifier),
+          child: const ListTile(
+            leading: Icon(Icons.delete_outline, color: Colors.red),
+            title: Text('Delete'),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
-  void dispose() {
-    _titleController.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    // 2. Lắng nghe sự thay đổi của một todo item cụ thể
-    final todoAsync = ref.watch(todoProvider(widget.groupId));
-
-    // Tìm item trong state data, nếu state không phải data thì không làm gì
+  Widget build(BuildContext context, WidgetRef ref) {
+    final todoAsync = ref.watch(todoProvider(groupId));
     final todo = todoAsync.value?.firstWhere(
-      (t) => t.id == widget.todoId,
+      (t) => t.id == todoId,
       orElse: () => TodoItem.error,
     );
 
-    // Nếu không tìm thấy todo (đang tải, lỗi, hoặc đã bị xóa), hiển thị container rỗng
     if (todo == null || todo == TodoItem.error) {
       return const SizedBox.shrink();
     }
 
-    // 3. Đồng bộ controller một cách an toàn trong hàm build
-    if (_titleController.text != todo.title) {
-      _titleController.text = todo.title;
-    }
-
-    final todoNotifier = ref.read(todoProvider(widget.groupId).notifier);
+    final todoNotifier = ref.read(todoProvider(groupId).notifier);
     final cardTheme = Theme.of(context).cardTheme;
     final Color cardColor =
         todo.isCompleted
@@ -96,162 +143,90 @@ class _TodoTileState extends ConsumerState<TodoTile> {
       elevation: cardTheme.elevation,
       color: cardColor,
       shape: cardTheme.shape,
-      child:
-          widget.editable
-              ? _buildEditable(context, todo, todoNotifier, textStyle)
-              : _buildNonEditable(context, todo, todoNotifier, textStyle),
-    );
-  }
-
-  Widget _buildNonEditable(
-    BuildContext context,
-    TodoItem currentTodo,
-    TodoNotifier todoNotifier, // Sửa kiểu dữ liệu
-    TextStyle textStyle,
-  ) {
-    return ListTile(
-      leading: Text((widget.displayIndex + 1).toString(), style: textStyle),
-      title: Text(currentTodo.title, style: textStyle),
-      subtitle: _buildSubtitle(context, currentTodo, todoNotifier, false),
-      trailing: Checkbox(
-        value: currentTodo.isCompleted,
-        onChanged: (newValue) {
-          todoNotifier.updateTodoCompleteState(currentTodo.id, newValue ?? false);
-        },
+      child: ListTile(
+        leading: _buildLeading(context, displayIndex, textStyle),
+        title: Text(todo.title, style: textStyle),
+        subtitle: _buildSubtitle(context, todo),
+        trailing: _buildTrailing(context, todo, todoNotifier),
+        onTap:
+            editable
+                ? null
+                : () {
+                  // Chỉ cho phép onTap khi không ở chế độ editable
+                  final newState = !todo.isCompleted;
+                  todoNotifier.updateTodoCompleteState(todo.id, newState);
+                },
       ),
-      onTap: () {
-        final newState = !currentTodo.isCompleted;
-        todoNotifier.updateTodoCompleteState(currentTodo.id, newState);
-      },
     );
   }
 
-  Widget _buildEditable(
-    BuildContext context,
-    TodoItem currentTodo,
-    TodoNotifier notifier, // Sửa kiểu dữ liệu
-    TextStyle textStyle,
-  ) {
-    return ListTile(
-      leading: Row(
+  Widget _buildLeading(BuildContext context, int index, TextStyle textStyle) {
+    if (editable) {
+      // Chỉ hiển thị drag handle ở chế độ editable
+      return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           ReorderableDragStartListener(
-            index: widget.displayIndex,
+            index: index,
             child: const Icon(Icons.drag_indicator, color: Colors.grey),
           ),
           const SizedBox(width: 8),
-          Text((widget.displayIndex + 1).toString(), style: textStyle),
-        ],
-      ),
-      title:
-          _isEditingTitle
-              ? TextField(
-                key: ValueKey('title_field_${currentTodo.id}'),
-                controller: _titleController,
-                focusNode: _focusNode,
-                maxLines: null,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  hintText: 'Todo title',
-                ),
-                onChanged: (value) {
-                  notifier.updateTodoTitle(currentTodo.id, value);
-                },
-                style: textStyle,
-              )
-              : InkWell(
-                onTap: () {
-                  setState(() {
-                    _isEditingTitle = true;
-                  });
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    _focusNode.requestFocus();
-                  });
-                },
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 12.0),
-                  child: Text(
-                    currentTodo.title.isEmpty
-                        ? 'Todo title'
-                        : currentTodo.title,
-                    style:
-                        currentTodo.title.isEmpty
-                            ? textStyle.copyWith(color: Colors.grey[600])
-                            : textStyle,
-                  ),
-                ),
-              ),
-      subtitle: _buildSubtitle(context, currentTodo, notifier, true),
-      trailing: IconButton(
-        icon: const Icon(Icons.highlight_remove),
-        onPressed: () {
-          notifier.deleteTodo(currentTodo.id);
-        },
-      ),
-    );
-  }
-
-  Widget? _buildSubtitle(
-    BuildContext context,
-    TodoItem currentTodo,
-    TodoNotifier notifier, // Sửa kiểu dữ liệu
-    bool isEditableMode,
-  ) {
-    if (isEditableMode) {
-      return Column(
-        children: [
-          Row(
-            children: [
-              Checkbox(
-                value: currentTodo.includeTime,
-                onChanged: (value) {
-                  // Chỗ này cần có hàm updateTodoItem trong TodoNotifier
-                },
-              ),
-              const Text('Include time'),
-            ],
-          ),
-          if (currentTodo.includeTime)
-            DateTimeSelector(
-              initialTime: currentTodo.time,
-              initialDate: currentTodo.date,
-              onTimeSelect: (newTime) {
-                // Chỗ này cần có hàm updateTodoItem trong TodoNotifier
-              },
-              onDateSelect: (newDate) {
-                // Chỗ này cần có hàm updateTodoItem trong TodoNotifier
-              },
-            ),
+          Text((index + 1).toString(), style: textStyle),
         ],
       );
     } else {
-      String datetimeFormatted =
-          currentTodo.includeTime
-              ? DateFormat('HH:mm dd/MM/yy').format(currentTodo.date)
-              : DateFormat('dd/MM/yy').format(currentTodo.date);
+      // Ở chế độ xem, chỉ hiển thị số thứ tự
+      return Text((index + 1).toString(), style: textStyle);
+    }
+  }
 
-      List<Widget> children = [];
-      if (currentTodo.includeTime) {
-        children.add(Text(datetimeFormatted));
-      }
-      if (currentTodo.taskTime != null) {
-        children.add(
-          TodoTaskTimeWidget(taskTime: currentTodo.taskTime, isEditable: false),
-        );
-      }
-      if (children.isEmpty) return null;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: children,
+  Widget _buildTrailing(
+    BuildContext context,
+    TodoItem todo,
+    TodoNotifier notifier,
+  ) {
+    if (editable) {
+      // Chế độ editable: hiển thị nút menu
+      // Sử dụng Builder để có context chính xác cho việc định vị menu
+      return Builder(
+        builder: (buttonContext) {
+          return IconButton(
+            icon: const Icon(Icons.more_vert),
+            tooltip: 'More options',
+            onPressed: () => _showOptionsMenu(buttonContext, todo, notifier),
+          );
+        },
+      );
+    } else {
+      // Chế độ non-editable: hiển thị checkbox
+      return Checkbox(
+        value: todo.isCompleted,
+        onChanged: (newValue) {
+          notifier.updateTodoCompleteState(todo.id, newValue ?? false);
+        },
       );
     }
+  }
+
+  Widget? _buildSubtitle(BuildContext context, TodoItem currentTodo) {
+    String datetimeFormatted =
+        currentTodo.includeTime
+            ? DateFormat('HH:mm dd/MM/yy').format(currentTodo.date)
+            : DateFormat('dd/MM/yy').format(currentTodo.date);
+
+    List<Widget> children = [];
+    if (currentTodo.includeTime) {
+      children.add(Text(datetimeFormatted));
+    }
+    if (currentTodo.taskTime != null) {
+      children.add(
+        TodoTaskTimeWidget(taskTime: currentTodo.taskTime, isEditable: false),
+      );
+    }
+    if (children.isEmpty) return null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: children,
+    );
   }
 }
