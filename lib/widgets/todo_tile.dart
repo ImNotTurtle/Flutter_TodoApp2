@@ -7,7 +7,6 @@ import 'package:todo_app/screens/add_edit_todo_item_screen.dart';
 import 'package:todo_app/widgets/todo_task_time_widget.dart';
 
 /// Widget hiển thị một mục công việc trong danh sách.
-/// Logic đã được đơn giản hóa, không còn các class con riêng biệt.
 class TodoTile extends ConsumerWidget {
   const TodoTile({
     super.key,
@@ -22,12 +21,12 @@ class TodoTile extends ConsumerWidget {
   final String groupId;
   final bool editable;
 
-  /// Hiển thị dialog chỉnh sửa (hiện tại là placeholder).
-  void _showEditDialog(BuildContext context, TodoItem todo) {
+  /// Điều hướng đến màn hình chỉnh sửa.
+  void _navigateToEditScreen(BuildContext context, TodoItem todo) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder:
-            (context) => AddEditTodoItemScreen.edit(
+            (ctx) => AddEditTodoItemScreen.edit(
               todoId: todo.id,
               groupId: todo.groupId,
             ),
@@ -72,9 +71,7 @@ class TodoTile extends ConsumerWidget {
     TodoItem todo,
     TodoNotifier notifier,
   ) {
-    // context ở đây là của Builder, giúp xác định đúng vị trí của nút IconButton
     final RenderBox button = context.findRenderObject() as RenderBox;
-    // SỬA LỖI: Truy cập vào context của OverlayState để tìm RenderObject
     final RenderBox overlay =
         Overlay.of(context).context.findRenderObject() as RenderBox;
     final position = RelativeRect.fromRect(
@@ -93,7 +90,7 @@ class TodoTile extends ConsumerWidget {
       position: position,
       items: [
         PopupMenuItem(
-          onTap: () => _showEditDialog(context, todo),
+          onTap: () => _navigateToEditScreen(context, todo),
           child: const ListTile(leading: Icon(Icons.edit), title: Text('Edit')),
         ),
         PopupMenuItem(
@@ -109,52 +106,56 @@ class TodoTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final todoAsync = ref.watch(todoProvider(groupId));
-    final todo = todoAsync.value?.firstWhere(
-      (t) => t.id == todoId,
-      orElse: () => TodoItem.error,
+    final todo = ref.watch(
+      todoProvider(groupId).select((asyncTodos) {
+        return asyncTodos.value?.firstWhere(
+          (item) => item.id == todoId,
+          orElse: () => TodoItem.error,
+        );
+      }),
     );
 
-    if (todo == null || todo == TodoItem.error) {
+    if (todo == null || todo.isError) {
       return const SizedBox.shrink();
     }
 
     final todoNotifier = ref.read(todoProvider(groupId).notifier);
-    final cardTheme = Theme.of(context).cardTheme;
-    final Color cardColor =
-        todo.isCompleted
-            ? Theme.of(context).colorScheme.surface.withValues(alpha: 0.7)
-            : cardTheme.color ?? Theme.of(context).colorScheme.surface;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
 
-    final TextStyle textStyle = TextStyle(
-      color:
-          todo.isCompleted
-              ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.6)
-              : Theme.of(context).colorScheme.onSurface,
-      decoration:
-          todo.isCompleted ? TextDecoration.lineThrough : TextDecoration.none,
-      decorationColor: Theme.of(
-        context,
-      ).colorScheme.onSurface.withValues(alpha: 0.6),
-    );
+    final bool isCompleted = todo.isCompleted;
+    final primaryColor = colorScheme.primaryContainer;
+    final onPrimaryColor = colorScheme.onPrimaryContainer;
+
+    final tileColor =
+        isCompleted
+            ? primaryColor.withValues(alpha: 0.5) // Làm mờ nền khi hoàn thành
+            : primaryColor; // Màu nền mặc định cho mỗi tile
+
+    final textStyle =
+        (isCompleted
+            ? textTheme.bodyLarge?.copyWith(
+              decoration: TextDecoration.lineThrough,
+              color: onPrimaryColor.withValues(alpha: 0.5),
+            )
+            : textTheme.bodyLarge) ??
+        TextStyle(color: onPrimaryColor);
 
     return Card(
-      margin: cardTheme.margin,
-      elevation: cardTheme.elevation,
-      color: cardColor,
-      shape: cardTheme.shape,
+      elevation: 0,
+      margin: const EdgeInsets.symmetric(vertical: 4.0),
+      color: tileColor,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       child: ListTile(
         leading: _buildLeading(context, displayIndex, textStyle),
         title: Text(todo.title, style: textStyle),
-        subtitle: _buildSubtitle(context, todo),
-        trailing: _buildTrailing(context, todo, todoNotifier),
+        subtitle: _buildSubtitle(context, todo, todoNotifier),
+        trailing: _buildTrailing(context, todo, todoNotifier, isCompleted),
         onTap:
             editable
                 ? null
                 : () {
-                  // Chỉ cho phép onTap khi không ở chế độ editable
-                  final newState = !todo.isCompleted;
-                  todoNotifier.updateTodoCompleteState(todo.id, newState);
+                  todoNotifier.updateTodoCompleteState(todo.id, !isCompleted);
                 },
       ),
     );
@@ -162,7 +163,6 @@ class TodoTile extends ConsumerWidget {
 
   Widget _buildLeading(BuildContext context, int index, TextStyle textStyle) {
     if (editable) {
-      // Chỉ hiển thị drag handle ở chế độ editable
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -171,12 +171,17 @@ class TodoTile extends ConsumerWidget {
             child: const Icon(Icons.drag_indicator, color: Colors.grey),
           ),
           const SizedBox(width: 8),
-          Text((index + 1).toString(), style: textStyle),
+          Text(
+            (index + 1).toString(),
+            style: textStyle.copyWith(decoration: TextDecoration.none),
+          ),
         ],
       );
     } else {
-      // Ở chế độ xem, chỉ hiển thị số thứ tự
-      return Text((index + 1).toString(), style: textStyle);
+      return Text(
+        (index + 1).toString(),
+        style: textStyle.copyWith(decoration: TextDecoration.none),
+      );
     }
   }
 
@@ -184,23 +189,22 @@ class TodoTile extends ConsumerWidget {
     BuildContext context,
     TodoItem todo,
     TodoNotifier notifier,
+    bool isCompleted,
   ) {
     if (editable) {
-      // Chế độ editable: hiển thị nút menu
-      // Sử dụng Builder để có context chính xác cho việc định vị menu
       return Builder(
         builder: (buttonContext) {
           return IconButton(
-            icon: const Icon(Icons.more_vert),
+            icon: const Icon(Icons.arrow_forward_ios_outlined),
+            iconSize: 14,
             tooltip: 'More options',
             onPressed: () => _showOptionsMenu(buttonContext, todo, notifier),
           );
         },
       );
     } else {
-      // Chế độ non-editable: hiển thị checkbox
       return Checkbox(
-        value: todo.isCompleted,
+        value: isCompleted,
         onChanged: (newValue) {
           notifier.updateTodoCompleteState(todo.id, newValue ?? false);
         },
@@ -208,7 +212,11 @@ class TodoTile extends ConsumerWidget {
     }
   }
 
-  Widget? _buildSubtitle(BuildContext context, TodoItem currentTodo) {
+  Widget? _buildSubtitle(
+    BuildContext context,
+    TodoItem currentTodo,
+    TodoNotifier notifier,
+  ) {
     String datetimeFormatted =
         currentTodo.includeTime
             ? DateFormat('HH:mm dd/MM/yy').format(currentTodo.date)

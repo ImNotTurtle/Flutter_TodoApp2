@@ -22,7 +22,6 @@ class _TodoGroupDialogState extends State<TodoGroupDialog> {
   @override
   void initState() {
     super.initState();
-    // 3. Khởi tạo chúng MỘT LẦN trong initState
     _titleController = TextEditingController(text: widget.initialTitle);
     _focusNode = FocusNode();
 

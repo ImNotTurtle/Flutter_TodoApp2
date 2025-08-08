@@ -73,7 +73,7 @@ class _AddEditTodoItemScreenState extends ConsumerState<AddEditTodoItemScreen> {
       if (widget.isEditing) {
         // Cập nhật item đã có
         notifier.updateTodo(
-          _editedTodo.id,
+          id: _editedTodo.id,
           newTitle: _editedTodo.title,
           isCompleted: _editedTodo.isCompleted,
           includeTime: _editedTodo.includeTime,
@@ -83,9 +83,6 @@ class _AddEditTodoItemScreenState extends ConsumerState<AddEditTodoItemScreen> {
         );
       } else {
         // Thêm item mới
-        // Giả sử bạn có hàm addTodo trong Notifier
-        // notifier.addTodo(_editedTodo);
-        // Hoặc dùng hàm updateTodo cho item dummy đã tạo
         notifier.addTodo(_editedTodo);
       }
       Navigator.of(context).pop();
@@ -117,6 +114,8 @@ class _AddEditTodoItemScreenState extends ConsumerState<AddEditTodoItemScreen> {
                   labelText: 'Title',
                   border: OutlineInputBorder(),
                 ),
+                // expands: true,
+                maxLines: null,
                 validator: (value) {
                   if (value == null || value.trim().isEmpty) {
                     return 'Please enter a title.';
@@ -165,7 +164,7 @@ class _AddEditTodoItemScreenState extends ConsumerState<AddEditTodoItemScreen> {
                   const SizedBox(width: 16),
                   ElevatedButton(
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Theme.of(context).colorScheme.onSecondary,
+                      backgroundColor: Theme.of(context).colorScheme.primary,
                     ),
                     onPressed: _saveForm,
                     child: Text('Save'),

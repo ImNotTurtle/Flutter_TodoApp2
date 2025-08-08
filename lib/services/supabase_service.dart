@@ -81,13 +81,13 @@ class SupabaseService {
     }
   }
 
-  Future<TodoGroup> createTodoGroup(String title) async {
+  Future<TodoGroup> createTodoGroup(TodoGroup newGroup) async {
     if (!isReady) throw Exception("Supabase chưa sẵn sàng để tạo group");
     try {
       final Map<String, dynamic> data =
           await client
               .from('todo_groups')
-              .insert({'title': title})
+              .insert(newGroup.toJson())
               .select()
               .single();
       return TodoGroup.fromJson(data);
@@ -121,13 +121,13 @@ class SupabaseService {
     }
   }
 
-  Future<void> updateTodoGroupTitle(String groupId, String newTitle) async {
+  Future<void> updateTodoGroupTitle(TodoGroup editedGroup) async {
     if (!isReady) return;
     try {
       await client
           .from('todo_groups')
-          .update({'title': newTitle})
-          .eq('id', groupId);
+          .update({'title': editedGroup.title})
+          .eq('id', editedGroup.id);
     } on PostgrestException catch (error) {
       log('--- POSTGREST ERROR (updateTodoGroupTitle) ---');
       log('Message: ${error.message}');

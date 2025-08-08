@@ -1,56 +1,111 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:todo_app/models/todo_group.dart';
 import 'package:todo_app/providers/todo_provider.dart';
+import 'package:todo_app/providers/ui_state_provider.dart';
 import 'package:todo_app/widgets/todo_tile.dart';
 
+//widget hiển thị nội dung todo theo danh sách
 class TodoList extends ConsumerWidget {
-  const TodoList({
+  TodoList({
     super.key,
     required this.isEditable,
-    required this.todoGroups,
-    required this.selectedTabIndex,
-    required this.onToggleEditSave,
-    required this.onDiscard,
+    this.groupId,
+    this.groupTitle,
     required this.onAddTodo,
     this.mobileDrawer,
-    // 1. Thêm các tham số mới
     required this.isSidebarVisible,
     required this.onToggleSidebar,
   });
 
   final bool isEditable;
-  final List<TodoGroup> todoGroups;
-  final int selectedTabIndex;
-  final VoidCallback onToggleEditSave;
-  final VoidCallback onDiscard;
+  final String? groupId;
+  final String? groupTitle;
   final VoidCallback onAddTodo;
   final Widget? mobileDrawer;
-  // 1. Thêm các tham số mới
   final bool isSidebarVisible;
   final VoidCallback onToggleSidebar;
+  final ScrollController controller = ScrollController();
 
-  Widget _buildEditSaveButton() {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final String title = groupTitle ?? 'Todo App';
+
+    final bool isMobile = MediaQuery.of(context).size.width < 768;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title),
+        leading:
+            isMobile
+                ? Builder(
+                  builder:
+                      (context) => IconButton(
+                        tooltip: 'Open sidebar',
+                        icon: const Icon(Icons.menu),
+                        onPressed: () => Scaffold.of(context).openDrawer(),
+                      ),
+                )
+                : IconButton(
+                  icon: Icon(isSidebarVisible ? Icons.menu_open : Icons.menu),
+                  tooltip: isSidebarVisible ? 'Hide Sidebar' : 'Show Sidebar',
+                  onPressed: onToggleSidebar,
+                ),
+        actions: [
+          _buildDiscardButton(ref),
+          _buildEditSaveButton(ref),
+          const SizedBox(width: 16),
+        ],
+      ),
+      drawer: isMobile ? mobileDrawer : null,
+      body: _buildBody(context, ref, groupId),
+      floatingActionButton: _buildFloatingActionButton(context),
+    );
+  }
+
+  Widget _buildEditSaveButton(WidgetRef ref) {
     return Tooltip(
       message: isEditable ? 'Save' : 'Edit',
       child: IconButton(
-        icon: isEditable
-            ? const Icon(Icons.check, color: Colors.green)
-            : const Icon(Icons.edit),
-        onPressed: onToggleEditSave,
+        icon:
+            isEditable
+                ? Icon(Icons.check, color: Colors.green)
+                : const Icon(Icons.edit),
+        onPressed: () => toggleEditSave(ref),
       ),
     );
   }
 
-  Widget _buildDiscardButton() {
-    if (!isEditable) {
-      return const SizedBox.shrink();
+  void toggleEditSave(WidgetRef ref) {
+    final newEditState = !isEditable;
+
+    if (newEditState) {
+      // Bắt đầu chỉnh sửa
+      if (groupId != null) {
+        ref.read(todoProvider(groupId!).notifier).startEdit();
+      }
+    } else {
+      // Lưu thay đổi
+      if (groupId != null) {
+        Future.wait([ref.read(todoProvider(groupId!).notifier).saveChanges()]);
+      }
     }
+    ref.read(isEditableProvider.notifier).state = newEditState;
+  }
+
+  void discardChanges(WidgetRef ref) {
+    if (groupId != null) {
+      ref.read(todoProvider(groupId!).notifier).cancelChanges();
+    }
+    ref.read(isEditableProvider.notifier).state = false;
+  }
+
+  Widget _buildDiscardButton(WidgetRef ref) {
+    if (!isEditable) return const SizedBox.shrink();
     return Tooltip(
       message: 'Discard changes',
       child: IconButton(
-        icon: const Icon(Icons.highlight_remove),
-        onPressed: onDiscard,
+        icon: Icon(Icons.close, color: Theme.of(ref.context).colorScheme.error),
+        onPressed: () => discardChanges(ref),
       ),
     );
   }
@@ -66,47 +121,6 @@ class TodoList extends ConsumerWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final String? groupId = todoGroups.isNotEmpty && selectedTabIndex < todoGroups.length
-        ? todoGroups[selectedTabIndex].id
-        : null;
-
-    final String title = todoGroups.isNotEmpty && selectedTabIndex < todoGroups.length
-        ? todoGroups[selectedTabIndex].title
-        : 'Todo App';
-
-    final bool isMobile = MediaQuery.of(context).size.width < 768;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(title),
-        // 2. Cập nhật logic cho nút leading
-        leading: isMobile
-            ? Builder(
-                builder: (context) => IconButton(
-                  tooltip: 'Open sidebar',
-                  icon: const Icon(Icons.menu),
-                  onPressed: () => Scaffold.of(context).openDrawer(),
-                ),
-              )
-            : IconButton(
-                icon: Icon(isSidebarVisible ? Icons.menu_open : Icons.menu),
-                tooltip: isSidebarVisible ? 'Hide Sidebar' : 'Show Sidebar',
-                onPressed: onToggleSidebar,
-              ),
-        actions: [
-          _buildDiscardButton(),
-          _buildEditSaveButton(),
-          const SizedBox(width: 16),
-        ],
-      ),
-      drawer: isMobile ? mobileDrawer : null,
-      body: _buildBody(context, ref, groupId),
-      floatingActionButton: _buildFloatingActionButton(context),
-    );
-  }
-
   Widget _buildBody(BuildContext context, WidgetRef ref, String? groupId) {
     if (groupId == null) {
       return const Center(child: Text('Please select or create a group.'));
@@ -118,52 +132,31 @@ class TodoList extends ConsumerWidget {
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, stackTrace) => Center(child: Text('Error: $error')),
       data: (todoItems) {
-        final Widget listContent = isEditable
-            ? ReorderableListView.builder(
-                buildDefaultDragHandles: false,
-                padding: const EdgeInsets.only(top: 8),
-                itemCount: todoItems.length,
-                itemBuilder: (ctx, index) {
-                  final todo = todoItems[index];
-                  return TodoTile(
-                    key: ValueKey(todo.id),
-                    displayIndex: index,
-                    todoId: todo.id,
-                    groupId: groupId,
-                    editable: isEditable,
-                  );
-                },
-                onReorder: (oldIndex, newIndex) {
-                  if (newIndex > oldIndex) {
-                    newIndex -= 1;
-                  }
-                  ref.read(todoProvider(groupId).notifier).moveTodo(oldIndex, newIndex);
-                },
-              )
-            : ListView.builder(
-                padding: const EdgeInsets.only(top: 8),
-                itemCount: todoItems.length,
-                itemBuilder: (ctx, index) {
-                  final todo = todoItems[index];
-                  return TodoTile(
-                    key: ValueKey(todo.id),
-                    displayIndex: index,
-                    todoId: todo.id,
-                    groupId: groupId,
-                    editable: isEditable,
-                  );
-                },
+        return Padding(
+          padding: EdgeInsetsGeometry.symmetric(horizontal: 8.0),
+          child: ReorderableListView.builder(
+            scrollController: controller,
+            buildDefaultDragHandles: false,
+            itemCount: todoItems.length,
+            padding: const EdgeInsets.only(top: 8, bottom: 250),
+            itemBuilder: (ctx, index) {
+              final todo = todoItems[index];
+              return TodoTile(
+                key: ValueKey(todo.id),
+                displayIndex: index,
+                todoId: todo.id,
+                groupId: groupId,
+                editable: isEditable,
               );
-
-        return Container(
-          decoration: BoxDecoration(
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(8.0),
-              topRight: Radius.circular(8.0),
-            ),
-            color: Theme.of(context).colorScheme.surface,
+            },
+            onReorder: (oldIndex, newIndex) {
+              if (isEditable) {
+                ref
+                    .read(todoProvider(groupId).notifier)
+                    .moveTodo(oldIndex, newIndex);
+              }
+            },
           ),
-          child: listContent,
         );
       },
     );

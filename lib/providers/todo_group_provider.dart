@@ -1,131 +1,125 @@
+import 'dart:developer'; // Để sử dụng hàm log
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_group.dart';
 import 'package:todo_app/providers/todo_provider.dart';
 import 'package:todo_app/services/supabase_service.dart';
 
-// 1. Chuyển từ StateNotifier sang AsyncNotifier
 class TodoGroupNotifier extends AsyncNotifier<List<TodoGroup>> {
-  List<TodoGroup> _initialGroups = [];
-
-  // 2. Không cần constructor, logic khởi tạo chuyển vào hàm build()
   @override
   Future<List<TodoGroup>> build() async {
-    // Hàm build chịu trách nhiệm load dữ liệu ban đầu
     final supabaseService = ref.read(supabaseServiceProvider);
-    final fetchedGroups = await supabaseService.getTodoGroups();
-    _initialGroups = fetchedGroups.map((g) => g.copyWith()).toList();
-    return fetchedGroups;
+    return await supabaseService.getTodoGroups();
   }
 
-  Future<int> createGroup({String? title}) async {
-    final newGroup = TodoGroup.createEmpty();
-    if (title != null && title.trim().isNotEmpty) {
-      newGroup.title = title;
-    }
-
-    // Lấy state hiện tại và thêm group mới vào
-    final previousState = state.valueOrNull ?? [];
-    state = AsyncData([...previousState, newGroup]);
-    return (state.valueOrNull ?? []).length - 1;
-  }
-
-  Future<void> deleteGroup(int index) async {
-    final groups = state.valueOrNull ?? [];
-    if (index < 0 || index >= groups.length) {
-      throw Exception('Invalid index $index');
-    }
-    final groupIdToDelete = groups[index].id;
-
-    // Vô hiệu hóa provider con trước khi xóa
-    ref.invalidate(todoProvider(groupIdToDelete));
-
-    // Cập nhật state
-    state = AsyncData([...groups]..removeAt(index));
-  }
-
-  void updateGroupTitle(int index, String newTitle) {
-    final groups = state.valueOrNull ?? [];
-    if (index < 0 || index >= groups.length) {
-      throw Exception('Invalid index $index');
-    }
-
-    final newState = List<TodoGroup>.from(groups);
-    newState[index] = newState[index].copyWith(title: newTitle);
-    state = AsyncData(newState);
-  }
-
-  void startEdit() {
-    _initialGroups = state.valueOrNull?.map((g) => g.copyWith()).toList() ?? [];
-  }
-
-  void cancelChanges() {
-    state = AsyncData(_initialGroups.map((g) => g.copyWith()).toList());
-  }
-
-  Future<void> saveChanges() async {
-    final currentGroups = state.valueOrNull ?? [];
-    final initialGroups = _initialGroups;
+  /// Tạo một group mới, áp dụng logic rollback an toàn.
+  /// Nếu thêm thành công thì trả về index của group mới được add, nếu lỗi thì trả về -1.
+  Future<int> createGroup(TodoGroup newGroup) async {
     final supabaseService = ref.read(supabaseServiceProvider);
 
-    // --- BƯỚC KIỂM TRA THAY ĐỔI ---
-    final List<Future> dbTasks = [];
+    // Lấy state hiện tại, nếu chưa có dữ liệu thì không làm gì cả
+    final groups = state.valueOrNull;
+    if (groups == null) return -1; // Trả về -1 nếu state chưa sẵn sàng
 
-    final deletedGroupIds =
-        initialGroups
-            .where(
-              (initial) =>
-                  !currentGroups.any((current) => current.id == initial.id),
-            )
-            .map((g) => g.id)
-            .toList();
+    // 1. Sao lưu trạng thái gốc để rollback khi cần
+    final originalState = groups.map((g) => g.copyWith()).toList();
 
-    for (final id in deletedGroupIds) {
-      dbTasks.add(supabaseService.deleteTodoGroup(id));
-    }
-
-    for (final currentGroup in currentGroups) {
-      final initialGroup = initialGroups.firstWhere(
-        (g) => g.id == currentGroup.id,
-        orElse: () => TodoGroup(id: '', title: ''),
-      );
-
-      if (initialGroup.id == '') {
-        dbTasks.add(supabaseService.addTodoGroup(currentGroup));
-      } else if (currentGroup.title != initialGroup.title) {
-        dbTasks.add(
-          supabaseService.updateTodoGroupTitle(
-            currentGroup.id,
-            currentGroup.title,
-          ),
-        );
-      }
-    }
-
-    if (dbTasks.isEmpty) {
-      return;
-    }
-
-    // Đặt state về loading để hiển thị trên UI
-    state = const AsyncLoading();
+    // 2. Cập nhật UI một cách lạc quan
+    state = const AsyncLoading(); // Hiển thị trạng thái loading trong khi chờ
 
     try {
-      await Future.wait(dbTasks);
+      // 3. Gọi API để tạo group trên database
+      final createdGroupFromDb = await supabaseService.createTodoGroup(
+        newGroup,
+      );
 
-      // --- SỬA LỖI: TẢI LẠI DỮ LIỆU VÀ CẬP NHẬT STATE ---
-      // Thay vì gọi build(), hãy chủ động fetch lại dữ liệu mới nhất
-      final freshGroups = await supabaseService.getTodoGroups();
-      // Cập nhật lại trạng thái ban đầu để cho lần edit tiếp theo
-      _initialGroups = freshGroups.map((g) => g.copyWith()).toList();
-      // Đặt state về AsyncData với dữ liệu mới để UI hết loading
-      state = AsyncData(freshGroups);
-      // --- KẾT THÚC SỬA LỖI ---
+      // 4. Nếu thành công, làm mới để lấy dữ liệu chính xác từ DB
+      ref.invalidateSelf();
+
+      // 5. Chờ cho provider build lại xong và lấy danh sách mới nhất
+      final freshGroups = await ref.read(todoGroupProvider.future);
+
+      // 6. Tìm index của group vừa tạo trong danh sách mới
+      // Sử dụng ID thật từ DB để tìm kiếm chính xác
+      final newIndex = freshGroups.indexWhere(
+        (g) => g.id == createdGroupFromDb.id,
+      );
+
+      return newIndex; // newIndex có thể là -1 nếu không tìm thấy
     } catch (e, stackTrace) {
+      log('Failed to create group: $e');
+      // 7. Nếu thất bại, rollback về trạng thái gốc
+      state = AsyncData(originalState);
+      // Sau đó phát ra lỗi
+      state = AsyncError(e, stackTrace);
+      return -1;
+    }
+  }
+
+  /// Xóa một group, áp dụng logic rollback an toàn.
+  Future<void> deleteGroup(String groupId) async {
+    final supabaseService = ref.read(supabaseServiceProvider);
+
+    final groups = state.valueOrNull;
+    if (groups == null) return;
+
+    // 1. Sao lưu trạng thái gốc
+    final originalState = groups.map((g) => g.copyWith()).toList();
+
+    // Vô hiệu hóa provider con
+    ref.invalidate(todoProvider(groupId));
+
+    // 2. Cập nhật UI lạc quan
+    final optimisticState =
+        originalState.where((g) => g.id != groupId).toList();
+    state = AsyncData(optimisticState);
+
+    try {
+      // 3. Gọi API
+      await supabaseService.deleteTodoGroup(groupId);
+    } catch (e, stackTrace) {
+      log('Failed to delete group: $e');
+      // 4. Nếu thất bại, rollback về trạng thái gốc
+      state = AsyncData(originalState);
+      // Sau đó phát ra lỗi
+      state = AsyncError(e, stackTrace);
+    }
+  }
+
+  /// Cập nhật tiêu đề group, áp dụng logic rollback an toàn.
+  Future<void> updateGroup(TodoGroup editedGroup) async {
+    final supabaseService = ref.read(supabaseServiceProvider);
+
+    final groups = state.valueOrNull;
+    if (groups == null) return;
+
+    // 1. Sao lưu trạng thái gốc
+    final originalState = groups.map((g) => g.copyWith()).toList();
+
+    // 2. Cập nhật UI lạc quan
+    final optimisticState = [
+      for (final group in originalState)
+        if (group.id == editedGroup.id)
+          group.copyWith(title: editedGroup.title)
+        else
+          group,
+    ];
+    state = AsyncData(optimisticState);
+
+    try {
+      // 3. Gọi API
+      await supabaseService.updateTodoGroupTitle(editedGroup);
+    } catch (e, stackTrace) {
+      log('Failed to update group title: $e');
+      // 4. Nếu thất bại, rollback về trạng thái gốc
+      state = AsyncData(originalState);
+      // Sau đó phát ra lỗi
       state = AsyncError(e, stackTrace);
     }
   }
 }
 
-// 3. Thay đổi cách khai báo provider
+// Giữ nguyên cách khai báo provider
 final todoGroupProvider =
     AsyncNotifierProvider<TodoGroupNotifier, List<TodoGroup>>(
       TodoGroupNotifier.new,
