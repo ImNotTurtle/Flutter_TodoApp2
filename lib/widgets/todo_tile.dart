@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:todo_app/models/todo_item.dart';
 import 'package:intl/intl.dart';
+import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/providers/todo_provider.dart';
-import 'package:todo_app/screens/add_edit_todo_item_screen.dart';
 import 'package:todo_app/widgets/todo_task_time_widget.dart';
 
 /// Widget hiển thị một mục công việc trong danh sách.
-class TodoTile extends ConsumerWidget {
+class TodoTile extends ConsumerStatefulWidget {
   const TodoTile({
     super.key,
     required this.displayIndex,
@@ -21,21 +20,49 @@ class TodoTile extends ConsumerWidget {
   final String groupId;
   final bool editable;
 
-  /// Điều hướng đến màn hình chỉnh sửa.
-  void _navigateToEditScreen(BuildContext context, TodoItem todo) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder:
-            (ctx) => AddEditTodoItemScreen.edit(
-              todoId: todo.id,
-              groupId: todo.groupId,
-            ),
-      ),
-    );
+  @override
+  ConsumerState<ConsumerStatefulWidget> createState() {
+    return _TodoTileState();
+  }
+}
+
+class _TodoTileState extends ConsumerState<TodoTile>
+    with AutomaticKeepAliveClientMixin {
+  bool _isEditing = false;
+  final _titleController = TextEditingController();
+
+  @override
+  bool get wantKeepAlive => _isEditing ? true : false; //giữ widget state nếu đang edit
+
+  @override
+  void initState() {
+    super.initState();
+  }
+
+  void cancelChanges() {
+    setState(() {
+      _isEditing = false;
+    });
+  }
+
+  void saveChanges() {
+    ref
+        .read(todoProvider(widget.groupId).notifier)
+        .updateTodo(id: widget.todoId, newTitle: _titleController.text);
+    setState(() {
+      _isEditing = false;
+    });
+  }
+
+  void startEditing(TodoItem todo) {
+    setState(() {
+      _isEditing = true;
+      _titleController.text = todo.title;
+    });
   }
 
   /// Hiển thị dialog xác nhận xóa.
-  void _showDeleteConfirmationDialog(
+  void showDeleteConfirmationDialog(
     BuildContext context,
     TodoItem todo,
     TodoNotifier notifier,
@@ -66,7 +93,7 @@ class TodoTile extends ConsumerWidget {
   }
 
   /// Hiển thị menu tùy chọn Edit/Delete.
-  void _showOptionsMenu(
+  void showOptionsMenu(
     BuildContext context,
     TodoItem todo,
     TodoNotifier notifier,
@@ -90,11 +117,11 @@ class TodoTile extends ConsumerWidget {
       position: position,
       items: [
         PopupMenuItem(
-          onTap: () => _navigateToEditScreen(context, todo),
+          onTap: () => startEditing(todo),
           child: const ListTile(leading: Icon(Icons.edit), title: Text('Edit')),
         ),
         PopupMenuItem(
-          onTap: () => _showDeleteConfirmationDialog(context, todo, notifier),
+          onTap: () => showDeleteConfirmationDialog(context, todo, notifier),
           child: const ListTile(
             leading: Icon(Icons.delete_outline, color: Colors.red),
             title: Text('Delete'),
@@ -105,11 +132,18 @@ class TodoTile extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    //Phục hồi trạng thái khi trạng thái parent thay đổi
+    if (widget.editable == false) {
+      _isEditing = false;
+    }
+
     final todo = ref.watch(
-      todoProvider(groupId).select((asyncTodos) {
+      todoProvider(widget.groupId).select((asyncTodos) {
         return asyncTodos.value?.firstWhere(
-          (item) => item.id == todoId,
+          (item) => item.id == widget.todoId,
           orElse: () => TodoItem.error,
         );
       }),
@@ -119,12 +153,15 @@ class TodoTile extends ConsumerWidget {
       return const SizedBox.shrink();
     }
 
-    final todoNotifier = ref.read(todoProvider(groupId).notifier);
+    final todoNotifier = ref.read(todoProvider(widget.groupId).notifier);
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
 
     final bool isCompleted = todo.isCompleted;
-    final primaryColor = colorScheme.primaryContainer;
+    final primaryColor =
+        _isEditing
+            ? Theme.of(context).colorScheme.onPrimary
+            : colorScheme.primaryContainer;
     final onPrimaryColor = colorScheme.onPrimaryContainer;
 
     final tileColor =
@@ -141,28 +178,41 @@ class TodoTile extends ConsumerWidget {
             : textTheme.bodyLarge) ??
         TextStyle(color: onPrimaryColor);
 
-    return Card(
-      elevation: 0,
-      margin: const EdgeInsets.symmetric(vertical: 4.0),
-      color: tileColor,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      child: ListTile(
-        leading: _buildLeading(context, displayIndex, textStyle),
-        title: Text(todo.title, style: textStyle),
-        subtitle: _buildSubtitle(context, todo, todoNotifier),
-        trailing: _buildTrailing(context, todo, todoNotifier, isCompleted),
-        onTap:
-            editable
-                ? null
-                : () {
-                  todoNotifier.updateTodoCompleteState(todo.id, !isCompleted);
-                },
+    return Padding(
+      padding: const EdgeInsets.only(right: 8.0, bottom: 4.0),
+      child: Card(
+        elevation: 0,
+        margin: const EdgeInsets.symmetric(vertical: 4.0),
+        color: tileColor,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        child: ListTile(
+          leading: buildLeading(context, widget.displayIndex, textStyle),
+          title:
+              _isEditing
+                  ? TextField(
+                    maxLines: null,
+                    controller: _titleController,
+                    decoration: InputDecoration(
+                      border: OutlineInputBorder(),
+                      hintText: 'Todo title',
+                    ),
+                  )
+                  : Text(todo.title, style: textStyle),
+          subtitle: buildSubtitle(context, todo, todoNotifier),
+          trailing: buildTrailing(context, todo, todoNotifier, isCompleted),
+          onTap:
+              widget.editable
+                  ? null
+                  : () {
+                    todoNotifier.updateTodoCompleteState(todo.id, !isCompleted);
+                  },
+        ),
       ),
     );
   }
 
-  Widget _buildLeading(BuildContext context, int index, TextStyle textStyle) {
-    if (editable) {
+  Widget buildLeading(BuildContext context, int index, TextStyle textStyle) {
+    if (widget.editable) {
       return Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -185,23 +235,46 @@ class TodoTile extends ConsumerWidget {
     }
   }
 
-  Widget _buildTrailing(
+  Widget buildTrailing(
     BuildContext context,
     TodoItem todo,
     TodoNotifier notifier,
     bool isCompleted,
   ) {
-    if (editable) {
-      return Builder(
-        builder: (buttonContext) {
-          return IconButton(
-            icon: const Icon(Icons.arrow_forward_ios_outlined),
-            iconSize: 14,
-            tooltip: 'More options',
-            onPressed: () => _showOptionsMenu(buttonContext, todo, notifier),
-          );
-        },
-      );
+    if (widget.editable) {
+      if (_isEditing) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              icon: Icon(Icons.check, color: Colors.green),
+              onPressed: () {
+                saveChanges();
+              },
+            ),
+            IconButton(
+              icon: Icon(
+                Icons.close,
+                color: Theme.of(ref.context).colorScheme.error,
+              ),
+              onPressed: () {
+                cancelChanges();
+              },
+            ),
+          ],
+        );
+      } else {
+        return Builder(
+          builder: (buttonContext) {
+            return IconButton(
+              icon: const Icon(Icons.arrow_forward_ios_outlined),
+              iconSize: 14,
+              tooltip: 'More options',
+              onPressed: () => showOptionsMenu(buttonContext, todo, notifier),
+            );
+          },
+        );
+      }
     } else {
       return Checkbox(
         value: isCompleted,
@@ -212,7 +285,7 @@ class TodoTile extends ConsumerWidget {
     }
   }
 
-  Widget? _buildSubtitle(
+  Widget? buildSubtitle(
     BuildContext context,
     TodoItem currentTodo,
     TodoNotifier notifier,
@@ -231,6 +304,7 @@ class TodoTile extends ConsumerWidget {
         TodoTaskTimeWidget(taskTime: currentTodo.taskTime, isEditable: false),
       );
     }
+
     if (children.isEmpty) return null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

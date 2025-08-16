@@ -116,7 +116,16 @@ class TodoList extends ConsumerWidget {
     }
     return FloatingActionButton.small(
       backgroundColor: Theme.of(context).colorScheme.secondaryContainer,
-      onPressed: onAddTodo,
+      onPressed: () {
+        onAddTodo();
+        Future.delayed(const Duration(milliseconds: 50), () {
+          controller.animateTo(
+            controller.position.maxScrollExtent, // Cuộn đến vị trí cuối cùng
+            duration: const Duration(milliseconds: 300), // Thời gian animation
+            curve: Curves.easeOut, 
+          );
+        });
+      },
       child: const Icon(Icons.add),
     );
   }
@@ -138,7 +147,7 @@ class TodoList extends ConsumerWidget {
             scrollController: controller,
             buildDefaultDragHandles: false,
             itemCount: todoItems.length,
-            padding: const EdgeInsets.only(top: 8, bottom: 250),
+            padding: const EdgeInsets.only(top: 8, bottom: 250, left: 8.0),
             itemBuilder: (ctx, index) {
               final todo = todoItems[index];
               return TodoTile(

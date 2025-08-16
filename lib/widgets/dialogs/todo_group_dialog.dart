@@ -63,6 +63,7 @@ class _TodoGroupDialogState extends State<TodoGroupDialog> {
               border: OutlineInputBorder(),
               labelText: 'Title',
             ),
+            maxLines: null,
             onSubmitted: (_) => _save(),
           ),
         ),

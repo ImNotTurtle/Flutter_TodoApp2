@@ -4,7 +4,6 @@ import 'package:todo_app/models/todo_group.dart';
 import 'package:todo_app/providers/todo_group_provider.dart';
 import 'package:todo_app/providers/todo_provider.dart';
 import 'package:todo_app/providers/ui_state_provider.dart';
-import 'package:todo_app/screens/add_edit_todo_item_screen.dart';
 import 'package:todo_app/widgets/todo_group_sidebar.dart';
 import 'package:todo_app/widgets/todo_list.dart';
 
@@ -55,15 +54,7 @@ class TodoScreen extends ConsumerWidget {
               return;
             }
             final String groupId = todoGroups[selectedTabIndex].id;
-            // ref.read(todoProvider(groupId).notifier).createTodo();
-            final newTodoItem = await Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (ctx) => AddEditTodoItemScreen.add(groupId: groupId),
-              ),
-            );
-            if(newTodoItem != null){
-              ref.read(todoProvider(groupId).notifier).addTodo(newTodoItem);
-            }
+            ref.read(todoProvider(groupId).notifier).createTodo();
           }
 
           final sidebar = TodoGroupSidebar(
