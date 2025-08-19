@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_group.dart';
 import 'package:todo_app/providers/todo_group_provider.dart';
-import 'package:todo_app/providers/todo_provider.dart';
 import 'package:todo_app/providers/ui_state_provider.dart';
 import 'package:todo_app/widgets/todo_group_sidebar.dart';
 import 'package:todo_app/widgets/todo_list.dart';
@@ -46,17 +45,6 @@ class TodoScreen extends ConsumerWidget {
                 .clamp(0, newCount > 0 ? newCount - 1 : 0);
           }
 
-          void addTodo() async {
-            if (todoGroups.isEmpty || selectedTabIndex >= todoGroups.length) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Please add a todo group first!')),
-              );
-              return;
-            }
-            final String groupId = todoGroups[selectedTabIndex].id;
-            ref.read(todoProvider(groupId).notifier).createTodo();
-          }
-
           final sidebar = TodoGroupSidebar(
             todoGroup: todoGroups,
             onAddGroup: onAddGroup,
@@ -73,7 +61,6 @@ class TodoScreen extends ConsumerWidget {
             isEditable: isEditable,
             groupId: todoGroups[selectedTabIndex].id,
             groupTitle: todoGroups[selectedTabIndex].title,
-            onAddTodo: addTodo,
             mobileDrawer: Drawer(child: sidebar),
             isSidebarVisible: isSidebarVisible,
             onToggleSidebar:

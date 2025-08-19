@@ -1,20 +1,161 @@
-import 'dart:developer';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/services/supabase_service.dart';
 
 class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
+  // Lưu trữ trạng thái ban đầu để có thể hoàn tác
   List<TodoItem> _initialItems = [];
 
   @override
   Future<List<TodoItem>> build(String groupId) async {
     final supabaseService = ref.read(supabaseServiceProvider);
-    final todoItems = await supabaseService.getTodoItemsForGroup(groupId);
-    todoItems.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
-    _initialItems = todoItems.map((item) => item.copyWith()).toList();
-    return todoItems;
+    // 1. Tải danh sách phẳng (flat list) từ database
+    final flatList = await supabaseService.getTodoItemsForGroup(groupId);
+
+    if (flatList.isEmpty) {
+      _initialItems = [];
+      return [];
+    }
+
+    // 2. Tạo Map để tra cứu và cập nhật quan hệ cha-con hiệu quả
+    final Map<String, TodoItem> todoMap = {
+      for (var item in flatList) item.id: item,
+    };
+
+    // 3. Duyệt qua danh sách để gán ID con vào thuộc tính `subTodoIds` của cha
+    for (final childItem in flatList) {
+      if (childItem.parentId != null) {
+        final parentItem = todoMap[childItem.parentId];
+        if (parentItem != null) {
+          final updatedParent = parentItem.copyWith(
+            subTodoIds: [...parentItem.subTodoIds, childItem.id],
+          );
+          todoMap[parentItem.id] = updatedParent;
+        }
+      }
+    }
+
+    // 4. Chuyển Map lại thành List
+    final processedItems = todoMap.values.toList();
+
+    // 5. Sắp xếp danh sách cuối cùng theo thứ tự
+    processedItems.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+
+    // 6. Lưu lại trạng thái ban đầu
+    _initialItems = processedItems.map((item) => item.copyWith()).toList();
+
+    // 7. Trả về danh sách đã xử lý
+    return processedItems;
+  }
+
+  /// Thêm một todo mới (gốc hoặc con) vào danh sách
+  void addTodo({required String title, String? parentId}) {
+    final currentList = state.valueOrNull ?? [];
+
+    final orderIndex =
+        parentId == null
+            ? currentList.where((item) => item.parentId == null).length
+            : currentList.where((item) => item.parentId == parentId).length;
+
+    final newTodo = TodoItem(
+      groupId: arg,
+      title: title,
+      parentId: parentId,
+      orderIndex: orderIndex,
+    );
+
+    // Thêm item mới vào state
+    final newList = [...currentList, newTodo];
+
+    // Xử lý lại quan hệ cha-con ngay sau khi thêm
+    if (parentId != null) {
+      final parentIndex = newList.indexWhere((item) => item.id == parentId);
+      if (parentIndex != -1) {
+        final parent = newList[parentIndex];
+        final updatedParent = parent.copyWith(
+          subTodoIds: [...parent.subTodoIds, newTodo.id],
+        );
+        newList[parentIndex] = updatedParent;
+      }
+    }
+
+    state = AsyncData(newList);
+  }
+
+  /// Cập nhật một todo item đã có
+  void updateTodo(TodoItem updatedItem) {
+    final currentList = state.valueOrNull ?? [];
+    if (currentList.isEmpty) return;
+
+    final index = currentList.indexWhere((item) => item.id == updatedItem.id);
+    if (index != -1) {
+      final newList = List<TodoItem>.from(currentList);
+      newList[index] = updatedItem;
+      state = AsyncData(newList);
+    }
+  }
+
+  void updateTodoNoRebuild(TodoItem updatedItem) {
+    final currentList = state.valueOrNull ?? [];
+    if (currentList.isEmpty) return;
+
+    final index = currentList.indexWhere((item) => item.id == updatedItem.id);
+    if (index != -1) {
+      // final newList = List<TodoItem>.from(currentList);
+      // newList[index] = updatedItem;
+      // state = AsyncData(newList);
+      state.value?[index] = updatedItem;
+    }
+  }
+
+  /// Xóa một todo và tất cả các todo con cháu của nó (xóa đệ quy)
+  void deleteTodoAndChildren(String todoId) {
+    final currentList = state.valueOrNull ?? [];
+    if (currentList.isEmpty) return;
+
+    final Set<String> idsToDelete = {todoId};
+    final List<String> queue = [todoId]; // Dùng hàng đợi để duyệt cây
+
+    while (queue.isNotEmpty) {
+      final currentParentId = queue.removeAt(0);
+      final children = currentList.where(
+        (item) => item.parentId == currentParentId,
+      );
+      for (final child in children) {
+        if (!idsToDelete.contains(child.id)) {
+          idsToDelete.add(child.id);
+          queue.add(child.id);
+        }
+      }
+    }
+
+    // Lọc ra danh sách mới không chứa các ID cần xóa
+    final newList =
+        currentList.where((item) => !idsToDelete.contains(item.id)).toList();
+    state = AsyncData(newList);
+  }
+
+  // --- CÁC PHƯƠNG THỨC TIỆN ÍCH KHÁC ---
+
+  void moveTodo(int oldIndex, int newIndex) {
+    final items = state.valueOrNull;
+    if (items == null) return;
+
+    final newItems = List<TodoItem>.from(items);
+
+    if (newIndex > oldIndex) newIndex -= 1;
+
+    final item = newItems.removeAt(oldIndex);
+    newItems.insert(newIndex, item);
+
+    // Cập nhật lại orderIndex sau khi di chuyển
+    final updatedListWithOrder = <TodoItem>[];
+    for (int i = 0; i < newItems.length; i++) {
+      updatedListWithOrder.add(newItems[i].copyWith(orderIndex: i));
+    }
+
+    state = AsyncData(updatedListWithOrder);
   }
 
   void startEdit() {
@@ -22,144 +163,15 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
         state.valueOrNull?.map((item) => item.copyWith()).toList() ?? [];
   }
 
-  void createTodo() {
-    final groupId = arg;
-    final item = TodoItem.createDummy(
-      groupId: groupId,
-      orderIndex: (state.valueOrNull ?? []).length + 1,
-    );
-    addTodo(item);
-  }
-
-  void addTodo(TodoItem todo) {
-    final previousState = state.valueOrNull ?? [];
-    todo.orderIndex = previousState.length + 1;
-    state = AsyncData([...previousState, todo]);
-  }
-
-  TodoItem? findTodoById(String id) {
-    final items = state.valueOrNull;
-    if (items == null) return null;
-    try {
-      return items.firstWhere((item) => item.id == id);
-    } catch (e) {
-      return null;
-    }
-  }
-
-  void deleteTodo(String todoId) {
-    final items = state.valueOrNull;
-    if (items == null) return;
-
-    final newItems = items.where((item) => item.id != todoId).toList();
-
-    state = AsyncData(newItems);
-  }
-
-  void moveTodo(int oldIndex, int newIndex) {
-    final items = state.valueOrNull;
-    if (items == null) return;
-
-    // Tạo một bản sao có thể thay đổi của danh sách
-    final newItems = items.map((e) => e.copyWith()).toList();
-
-    // 1. Điều chỉnh index khi di chuyển một mục xuống dưới
-    // Đây là yêu cầu chuẩn khi làm việc với callback onReorder của ReorderableListView
-    if (newIndex > oldIndex) {
-      newIndex -= 1;
-    }
-
-    // 2. Di chuyển item trong danh sách
-    // Xóa item ở vị trí cũ và chèn nó vào vị trí mới
-    final item = newItems.removeAt(oldIndex);
-    newItems.insert(newIndex, item);
-
-    // 3. Cập nhật lại `orderIndex` cho tất cả các item trong danh sách
-    // để phản ánh đúng thứ tự mới của chúng.
-    for (int i = 0; i < newItems.length; i++) {
-      newItems[i] = newItems[i].copyWith(orderIndex: i);
-    }
-
-    // 4. Cập nhật state của provider với danh sách đã được sắp xếp lại
-    state = AsyncData(newItems);
-  }
-
-  void updateTodo({
-    required String id,
-    String? newTitle,
-    bool? isCompleted,
-    bool? includeTime,
-    DateTime? newDate,
-    TimeOfDay? newTime,
-    int? orderIndex,
-    bool rebuild = true,
-  }) {
-    final items = state.valueOrNull;
-    if (items == null) return;
-
-    final index = items.indexWhere((todo) => todo.id == id);
-    if (index == -1) return;
-
-    final newItems = items.map((e) => e.copyWith()).toList();
-    final itemToUpdate = newItems[index];
-
-    final updatedItem = itemToUpdate.copyWith(
-      title: newTitle,
-      isCompleted: isCompleted,
-      includeTime: includeTime,
-      date: newDate,
-      orderIndex: orderIndex,
-    );
-
-    if (newTime != null) {
-      updatedItem.time = newTime;
-    }
-
-    newItems[index] = updatedItem;
-
-    if (rebuild) {
-      state = AsyncData(newItems);
-    } else {
-      state = AsyncData(newItems);
-    }
-  }
-
-  Future<void> updateTodoCompleteState(String todoId, bool isCompleted) async {
-    final supabaseService = ref.read(supabaseServiceProvider);
-    final items = state.valueOrNull;
-    if (items == null) return;
-
-    final index = items.indexWhere((item) => item.id == todoId);
-    if (index == -1) return;
-
-    final originalState = items.map((e) => e.copyWith()).toList();
-
-    final optimisticState = items.map((e) => e.copyWith()).toList();
-    final itemToUpdate = optimisticState[index].copyWith(
-      isCompleted: isCompleted,
-    );
-    optimisticState[index] = itemToUpdate;
-
-    state = AsyncData(optimisticState);
-
-    try {
-      await supabaseService.upsertTodoItem(itemToUpdate);
-    } catch (e, stackTrace) {
-      log('Failed to update todo complete state: $e');
-      state = AsyncData(originalState);
-      state = AsyncError(e, stackTrace);
-    }
-  }
-
   Future<void> saveChanges() async {
-    final groupId = arg;
     final currentFlatList = state.valueOrNull ?? [];
     final initialFlatList = _initialItems;
     final supabaseService = ref.read(supabaseServiceProvider);
 
     final List<Future> dbTasks = [];
-
     final currentIds = currentFlatList.map((e) => e.id).toSet();
+
+    // Tìm các item đã bị xóa
     final deletedItems = initialFlatList.where(
       (item) => !currentIds.contains(item.id),
     );
@@ -167,26 +179,25 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
       dbTasks.add(supabaseService.deleteTodoItem(item.id));
     }
 
+    // Tìm các item đã được thêm hoặc cập nhật
     for (final currentItem in currentFlatList) {
       final initialItem = initialFlatList.firstWhere(
         (item) => item.id == currentItem.id,
         orElse: () => TodoItem.error,
       );
+      // Nếu là item mới hoặc có sự thay đổi thì upsert
       if (initialItem.isError ||
           currentItem.hasChangesComparedTo(initialItem)) {
         dbTasks.add(supabaseService.upsertTodoItem(currentItem));
       }
     }
 
-    if (dbTasks.isEmpty) {
-      log('No changes to save for group $groupId');
-      return;
-    }
+    if (dbTasks.isEmpty) return;
 
     state = const AsyncLoading();
     try {
       await Future.wait(dbTasks);
-      ref.invalidateSelf();
+      ref.invalidateSelf(); // Tải lại dữ liệu từ server sau khi lưu thành công
       await future;
     } catch (e, stackTrace) {
       state = AsyncError(e, stackTrace);
@@ -194,10 +205,15 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
   }
 
   void cancelChanges() {
-    state = AsyncData(_initialItems.map((item) => item.copyWith()).toList());
+    state = AsyncData(_initialItems);
+  }
+
+  TodoItem? findTodoById(String id) {
+    return state.valueOrNull?.firstWhere((item) => item.id == id);
   }
 }
 
+// Định nghĩa provider
 final todoProvider =
     AsyncNotifierProvider.family<TodoNotifier, List<TodoItem>, String>(
       TodoNotifier.new,
