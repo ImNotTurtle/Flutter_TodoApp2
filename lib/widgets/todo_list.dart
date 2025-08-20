@@ -5,6 +5,7 @@ import 'package:todo_app/providers/todo_provider.dart';
 import 'package:todo_app/providers/ui_state_provider.dart';
 import 'package:todo_app/widgets/todo_tile.dart';
 
+
 class TodoList extends ConsumerWidget {
   TodoList({
     super.key,
@@ -139,9 +140,8 @@ class TodoList extends ConsumerWidget {
            return const Center(child: Text('No todos yet. Add one!'));
         }
 
-        return ReorderableListView.builder(
-          scrollController: controller,
-          buildDefaultDragHandles: false,
+        return ListView.builder(
+          controller: controller,
           itemCount: rootItems.length,
           padding: const EdgeInsets.fromLTRB(8, 8, 8, 250),
           itemBuilder: (ctx, index) {
@@ -153,11 +153,6 @@ class TodoList extends ConsumerWidget {
               isEditable: isEditable,
               indexInList: index,
             );
-          },
-          onReorder: (oldIndex, newIndex) {
-            if (isEditable) {
-              ref.read(todoProvider(groupId).notifier).moveTodo(oldIndex, newIndex);
-            }
           },
         );
       },

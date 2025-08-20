@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/services/supabase_service.dart';
+import 'package:todo_app/widgets/todo_tile.dart';
+
+
 
 class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
   // Lưu trữ trạng thái ban đầu để có thể hoàn tác
@@ -96,16 +99,36 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     }
   }
 
-  void updateTodoNoRebuild(TodoItem updatedItem) {
-    final currentList = state.valueOrNull ?? [];
-    if (currentList.isEmpty) return;
+  // Bên trong class TodoNotifier
 
-    final index = currentList.indexWhere((item) => item.id == updatedItem.id);
-    if (index != -1) {
-      // final newList = List<TodoItem>.from(currentList);
-      // newList[index] = updatedItem;
-      // state = AsyncData(newList);
-      state.value?[index] = updatedItem;
+  Future<void> updateTodoCompletion(String todoId, bool isCompleted) async {
+    final supabaseService = ref.read(supabaseServiceProvider);
+    final currentList = state.valueOrNull;
+    if (currentList == null) return;
+
+    final index = currentList.indexWhere((item) => item.id == todoId);
+    if (index == -1) return;
+
+    // BƯỚC 1: CẬP NHẬT GIAO DIỆN NGAY LẬP TỨC (OPTIMISTIC UPDATE)
+    final originalList = List<TodoItem>.from(currentList);
+    final optimisticList = List<TodoItem>.from(currentList);
+    final itemToUpdate = optimisticList[index];
+    final updatedItem = itemToUpdate.copyWith(isCompleted: isCompleted);
+    optimisticList[index] = updatedItem;
+
+    state = AsyncData(optimisticList);
+
+    // BƯỚC 2: ĐỒNG BỘ VỚI SUPABASE TRONG NỀN
+    try {
+      await supabaseService.upsertTodoItem(updatedItem);
+    } catch (e, stackTrace) {
+      // BƯỚC 3: KHÔI PHỤC LẠI STATE CŨ NẾU THẤT BẠI (ROLLBACK)
+
+      // SỬA LỖI Ở DÒNG NÀY
+      state = AsyncValue<List<TodoItem>>.error(
+        e,
+        stackTrace,
+      ).copyWithPrevious(AsyncData(originalList));
     }
   }
 
@@ -138,24 +161,174 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
 
   // --- CÁC PHƯƠNG THỨC TIỆN ÍCH KHÁC ---
 
-  void moveTodo(int oldIndex, int newIndex) {
-    final items = state.valueOrNull;
-    if (items == null) return;
+  // --- HÀM HELPER 1: Chỉ xử lý việc sắp xếp các item cùng cấp ---
+  List<TodoItem> _moveSiblingItem({
+    required List<TodoItem> currentList,
+    required TodoItem draggedItem,
+    required TodoItem targetItem,
+    required DropPosition position,
+  }) {
+    final newList = List<TodoItem>.from(currentList);
 
-    final newItems = List<TodoItem>.from(items);
+    var siblings =
+        newList.where((i) => i.parentId == draggedItem.parentId).toList();
+    siblings.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
-    if (newIndex > oldIndex) newIndex -= 1;
+    siblings.removeWhere((i) => i.id == draggedItem.id);
 
-    final item = newItems.removeAt(oldIndex);
-    newItems.insert(newIndex, item);
+    final targetIndexInSiblings = siblings.indexWhere(
+      (i) => i.id == targetItem.id,
+    );
+    if (targetIndexInSiblings == -1)
+      {
+        return currentList; // Không tìm thấy, không thay đổi
+      }
 
-    // Cập nhật lại orderIndex sau khi di chuyển
-    final updatedListWithOrder = <TodoItem>[];
-    for (int i = 0; i < newItems.length; i++) {
-      updatedListWithOrder.add(newItems[i].copyWith(orderIndex: i));
+    siblings.insert(
+      position == DropPosition.before
+          ? targetIndexInSiblings
+          : targetIndexInSiblings + 1,
+      draggedItem,
+    );
+
+    for (int i = 0; i < siblings.length; i++) {
+      final itemToUpdate = siblings[i];
+      final originalItemIndex = newList.indexWhere(
+        (item) => item.id == itemToUpdate.id,
+      );
+      if (originalItemIndex != -1) {
+        newList[originalItemIndex] = itemToUpdate.copyWith(orderIndex: i);
+      }
+    }
+    return newList;
+  }
+
+  // --- HÀM HELPER 2: Chỉ xử lý việc di chuyển item sang một cha mới ---
+  List<TodoItem> _reparentItem({
+    required List<TodoItem> currentList,
+    required String draggedItemId,
+    required String? newParentId,
+  }) {
+    var newList = List<TodoItem>.from(currentList);
+
+    int draggedItemIndex = newList.indexWhere((i) => i.id == draggedItemId);
+    if (draggedItemIndex == -1) return currentList;
+
+    final draggedItem = newList[draggedItemIndex];
+    final oldParentId = draggedItem.parentId;
+
+    // Cập nhật cha cũ (xóa ID con)
+    if (oldParentId != null) {
+      int oldParentIndex = newList.indexWhere((i) => i.id == oldParentId);
+      if (oldParentIndex != -1) {
+        final oldParent = newList[oldParentIndex];
+        final newSubIds = List<String>.from(oldParent.subTodoIds)
+          ..remove(draggedItemId);
+        newList[oldParentIndex] = oldParent.copyWith(subTodoIds: newSubIds);
+      }
     }
 
-    state = AsyncData(updatedListWithOrder);
+    // Cập nhật cha mới (thêm ID con)
+    if (newParentId != null) {
+      int newParentIndex = newList.indexWhere((i) => i.id == newParentId);
+      if (newParentIndex != -1) {
+        final newParent = newList[newParentIndex];
+        final newSubIds = List<String>.from(newParent.subTodoIds)
+          ..add(draggedItemId);
+        newList[newParentIndex] = newParent.copyWith(subTodoIds: newSubIds);
+      }
+    }
+
+    // Cập nhật lại orderIndex của các anh em cũ
+    var oldSiblings =
+        newList
+            .where((i) => i.parentId == oldParentId && i.id != draggedItemId)
+            .toList();
+    oldSiblings.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    for (int i = 0; i < oldSiblings.length; i++) {
+      final itemToUpdate = oldSiblings[i];
+      final originalItemIndex = newList.indexWhere(
+        (item) => item.id == itemToUpdate.id,
+      );
+      if (originalItemIndex != -1) {
+        newList[originalItemIndex] = itemToUpdate.copyWith(orderIndex: i);
+      }
+    }
+
+    // Cập nhật item được kéo với parentId và orderIndex mới
+    final newSiblings = newList.where((i) => i.parentId == newParentId);
+    newList[draggedItemIndex] = draggedItem.copyWith(
+      parentId: newParentId,
+      orderIndex: newSiblings.length,
+    );
+
+    return newList;
+  }
+
+  // --- HÀM TỔNG QUÁT: Quyết định logic và gọi hàm helper phù hợp ---
+  void moveItem({
+    required String draggedItemId,
+    required String targetItemId,
+    required DropPosition position,
+  }) {
+    final currentList = state.valueOrNull;
+    if (currentList == null) return;
+
+    final draggedItem = currentList.firstWhere(
+      (i) => i.id == draggedItemId,
+      orElse: () => TodoItem.error,
+    );
+    final targetItem = currentList.firstWhere(
+      (i) => i.id == targetItemId,
+      orElse: () => TodoItem.error,
+    );
+
+    if (draggedItem.isError ||
+        targetItem.isError ||
+        draggedItemId == targetItemId) {
+          print('return by error');
+      return;
+    }
+
+    List<TodoItem> updatedList;
+
+    if (position == DropPosition.on) {
+      //reparent
+      print('move reparent');
+      updatedList = _reparentItem(
+        currentList: currentList,
+        draggedItemId: draggedItemId,
+        newParentId: targetItemId,
+      );
+    } else {
+      if (draggedItem.parentId == targetItem.parentId) {
+        print('move same list ${position.toString()}');
+        updatedList = _moveSiblingItem(
+          currentList: currentList,
+          draggedItem: draggedItem,
+          targetItem: targetItem,
+          position: position,
+        );
+      } else {
+      print('move reparent');
+        updatedList = _reparentItem(
+          currentList: currentList,
+          draggedItemId: draggedItemId,
+          newParentId: targetItem.parentId,
+        );
+        // Sau khi đổi cha, cần sắp xếp lại vị trí trong các anh em mới
+        updatedList = _moveSiblingItem(
+          currentList: updatedList,
+          draggedItem: updatedList.firstWhere((i) => i.id == draggedItemId),
+          targetItem: targetItem,
+          position: position,
+        );
+      }
+    }
+
+    // Sắp xếp lại lần cuối để đảm bảo toàn bộ orderIndex đúng
+    updatedList.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    state = AsyncData(updatedList);
   }
 
   void startEdit() {
@@ -194,11 +367,12 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
 
     if (dbTasks.isEmpty) return;
 
-    state = const AsyncLoading();
+    // state = const AsyncLoading();
     try {
       await Future.wait(dbTasks);
-      ref.invalidateSelf(); // Tải lại dữ liệu từ server sau khi lưu thành công
-      await future;
+      // ref.invalidateSelf(); // Tải lại dữ liệu từ server sau khi lưu thành công
+      // await future;
+      _initialItems = currentFlatList.map((item) => item.copyWith()).toList();
     } catch (e, stackTrace) {
       state = AsyncError(e, stackTrace);
     }
