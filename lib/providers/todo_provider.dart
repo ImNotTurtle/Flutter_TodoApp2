@@ -3,8 +3,6 @@ import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/services/supabase_service.dart';
 import 'package:todo_app/widgets/todo_tile.dart';
 
-
-
 class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
   // Lưu trữ trạng thái ban đầu để có thể hoàn tác
   List<TodoItem> _initialItems = [];
@@ -12,8 +10,6 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
   @override
   Future<List<TodoItem>> build(String groupId) async {
     final supabaseService = ref.read(supabaseServiceProvider);
-
-    // 1. Tải danh sách phẳng (flat list) từ database
     final flatList = await supabaseService.getTodoItemsForGroup(groupId);
 
     if (flatList.isEmpty) {
@@ -21,34 +17,40 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
       return [];
     }
 
-    // 2. Tạo Map để tra cứu và cập nhật quan hệ cha-con hiệu quả
-    final Map<String, TodoItem> todoMap = {
-      for (var item in flatList) item.id: item,
-    };
-
-    // 3. Duyệt qua danh sách để gán ID con vào thuộc tính `subTodoIds` của cha
-    for (final childItem in flatList) {
-      if (childItem.parentId != null) {
-        final parentItem = todoMap[childItem.parentId];
-        if (parentItem != null) {
-          final updatedParent = parentItem.copyWith(
-            subTodoIds: [...parentItem.subTodoIds, childItem.id],
-          );
-          todoMap[parentItem.id] = updatedParent;
-        }
+    // --- BƯỚC 1: Tạo một map để nhóm tất cả các con theo parentId ---
+    // Key: parentId, Value: List<TodoItem> (danh sách các con)
+    final Map<String, List<TodoItem>> childrenMap = {};
+    for (final item in flatList) {
+      if (item.parentId != null) {
+        // putIfAbsent sẽ tạo list mới nếu chưa có, ngược lại trả về list đã có
+        childrenMap.putIfAbsent(item.parentId!, () => []).add(item);
       }
     }
 
-    // 4. Chuyển Map lại thành List
-    final processedItems = todoMap.values.toList();
+    // --- BƯỚC 2: Sắp xếp từng danh sách con trong childrenMap MỘT LẦN DUY NHẤT ---
+    // Ở đây, chúng ta sắp xếp các đối tượng TodoItem dựa trên thuộc tính orderIndex
+    childrenMap.forEach((parentId, childrenList) {
+      childrenList.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+    });
 
-    // 5. Sắp xếp danh sách cuối cùng theo thứ tự
+    // --- BƯỚC 3: Tạo danh sách cuối cùng với các con đã được sắp xếp ---
+    final List<TodoItem> processedItems =
+        flatList.map((item) {
+          // Lấy danh sách con đã được sắp xếp từ childrenMap
+          final sortedChildren = childrenMap[item.id] ?? [];
+
+          // Chỉ lấy ra ID của các con theo đúng thứ tự
+          final sortedChildrenIds =
+              sortedChildren.map((child) => child.id).toList();
+
+          // Trả về một bản sao của item với subTodoIds đã được cập nhật đúng thứ tự
+          return item.copyWith(subTodoIds: sortedChildrenIds);
+        }).toList();
+
+    // (Tùy chọn) Sắp xếp lại danh sách cấp cao nhất
     processedItems.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
-    // 6. Lưu lại trạng thái ban đầu
     _initialItems = processedItems.map((item) => item.copyWith()).toList();
-
-    // 7. Trả về danh sách đã xử lý
     return processedItems;
   }
 
@@ -132,31 +134,91 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     }
   }
 
-  /// Xóa một todo và tất cả các todo con cháu của nó (xóa đệ quy)
   void deleteTodoAndChildren(String todoId) {
-    final currentList = state.valueOrNull ?? [];
-    if (currentList.isEmpty) return;
-
-    final Set<String> idsToDelete = {todoId};
-    final List<String> queue = [todoId]; // Dùng hàng đợi để duyệt cây
-
-    while (queue.isNotEmpty) {
-      final currentParentId = queue.removeAt(0);
-      final children = currentList.where(
-        (item) => item.parentId == currentParentId,
-      );
-      for (final child in children) {
-        if (!idsToDelete.contains(child.id)) {
-          idsToDelete.add(child.id);
-          queue.add(child.id);
-        }
-      }
+    List<TodoItem>? currentList = state.valueOrNull;
+    if (currentList == null || currentList.isEmpty) {
+      return;
     }
 
-    // Lọc ra danh sách mới không chứa các ID cần xóa
-    final newList =
-        currentList.where((item) => !idsToDelete.contains(item.id)).toList();
-    state = AsyncData(newList);
+    // --- Tìm item gốc cần xóa để lấy parentId và orderIndex CŨ ---
+    final itemToDelete = currentList.firstWhere(
+      (item) => item.id == todoId,
+      orElse: () => TodoItem.error,
+    );
+    if (itemToDelete.isError) {
+      return;
+    }
+    final itemId = itemToDelete.id;
+
+    final parentId = itemToDelete.parentId;
+    final siblingIds = findChildrenTodoById(parentId);
+    final childrenIds = itemToDelete.subTodoIds;
+
+    // --- Đánh dấu lại các todo cùng cấp với todo cần xoá (chỉ đánh lại những todo có order index lớn hơn so với item cần xoá) ---
+    if (siblingIds != null) {
+      currentList =
+          currentList.map((item) {
+            if (siblingIds.contains(item.id) &&
+                item.orderIndex > itemToDelete.orderIndex) {
+              return item.copyWith(orderIndex: item.orderIndex - 1);
+            }
+            return item;
+          }).toList();
+    }
+
+    // --- Xoá tất cả todo con và chính todo cần xoá ---
+    currentList =
+        currentList
+            .where(
+              (item) =>
+                  childrenIds.contains(item.id) == false && item.id != itemId,
+            )
+            .toList();
+
+    state = AsyncData(currentList);
+  }
+
+  // Hàm được gọi khi xoá 1 group
+  void deleteAllTodos() async {
+    // Lấy danh sách hiện tại và service
+    final currentList = state.valueOrNull;
+    final supabaseService = ref.read(supabaseServiceProvider);
+
+    // Nếu không có gì để xóa, thoát sớm
+    if (currentList == null || currentList.isEmpty) {
+      return;
+    }
+
+    // --- BƯỚC 1: CẬP NHẬT GIAO DIỆN NGAY LẬP TỨC (OPTIMISTIC UPDATE) ---
+
+    // 1a. Lưu lại state gốc để có thể rollback
+    final originalList = List<TodoItem>.from(currentList);
+
+    // 1b. Cập nhật UI ngay lập tức bằng cách gán state là một danh sách rỗng
+    state = const AsyncData([]);
+
+    // --- BƯỚC 2: ĐỒNG BỘ VỚI SUPABASE TRONG NỀN ---
+    try {
+      // 2a. Chuẩn bị danh sách các tác vụ xóa
+      final List<Future> deleteTasks = [];
+      for (final item in originalList) {
+        deleteTasks.add(supabaseService.deleteTodoItem(item.id));
+      }
+
+      // 2b. Thực hiện tất cả các tác vụ xóa song song
+      await Future.wait(deleteTasks);
+
+      // Nếu thành công, cập nhật lại trạng thái backup
+      _initialItems = [];
+    } catch (e, stackTrace) {
+      // --- BƯỚC 3: KHÔI PHỤC LẠI STATE CŨ NẾU THẤT BẠI (ROLLBACK) ---
+
+      // Gán lại state bằng danh sách gốc đã lưu
+      state = AsyncValue<List<TodoItem>>.error(
+        e,
+        stackTrace,
+      ).copyWithPrevious(AsyncData(originalList));
+    }
   }
 
   // --- CÁC PHƯƠNG THỨC TIỆN ÍCH KHÁC ---
@@ -179,10 +241,9 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     final targetIndexInSiblings = siblings.indexWhere(
       (i) => i.id == targetItem.id,
     );
-    if (targetIndexInSiblings == -1)
-      {
-        return currentList; // Không tìm thấy, không thay đổi
-      }
+    if (targetIndexInSiblings == -1) {
+      return currentList; // Không tìm thấy, không thay đổi
+    }
 
     siblings.insert(
       position == DropPosition.before
@@ -286,7 +347,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     if (draggedItem.isError ||
         targetItem.isError ||
         draggedItemId == targetItemId) {
-          print('return by error');
+      print('return by error');
       return;
     }
 
@@ -310,7 +371,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
           position: position,
         );
       } else {
-      print('move reparent');
+        print('move reparent');
         updatedList = _reparentItem(
           currentList: currentList,
           draggedItemId: draggedItemId,
@@ -384,6 +445,13 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
 
   TodoItem? findTodoById(String id) {
     return state.valueOrNull?.firstWhere((item) => item.id == id);
+  }
+
+  List<String>? findChildrenTodoById(String? id) {
+    return state.valueOrNull
+        ?.where((item) => item.parentId == id)
+        .map((item) => item.id)
+        .toList();
   }
 }
 

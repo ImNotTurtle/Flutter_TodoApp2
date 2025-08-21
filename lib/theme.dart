@@ -1,77 +1,109 @@
 import 'package:flutter/material.dart';
 
-class AppTheme {
-  // --- THEME CHO CHẾ ĐỘ TỐI (DARK MODE) - GAM MÀU TÍM ---
-  static final ThemeData darkTheme = _buildTheme(
-    seedColor: Colors.deepPurple,
-    brightness: Brightness.dark,
-  );
+const Color primaryColor = Color(0xFF6D56B1); // Màu tím nhấn
+const Color primaryContainerColor = Color(0xFF393158); // Màu nền của các Todo Card
+const Color backgroundColor = Color(0xFF201D2E); // Màu nền chính của ứng dụng
+const Color surfaceColor = Color(0xFF2A283A); // Màu nền của sidebar và các bề mặt khác
+const Color onTextColor = Color(0xFFEAEAF2); // Màu chữ chính
 
-  // --- THEME CHO CHẾ ĐỘ SÁNG (LIGHT MODE) - GAM MÀU XANH DƯƠNG ---
-  static final ThemeData lightTheme = _buildTheme(
-    seedColor: Colors.blue,
-    brightness: Brightness.light,
-  );
+final darkTheme = ThemeData(
+  // --- CÀI ĐẶT CHUNG ---
+  brightness: Brightness.dark,
+  scaffoldBackgroundColor: backgroundColor,
+  fontFamily: 'Segoe UI', // Hoặc bất kỳ font nào bạn thích
 
-  // --- HÀM XÂY DỰNG THEME TRUNG TÂM ---
-  static ThemeData _buildTheme({
-    required Color seedColor,
-    required Brightness brightness,
-  }) {
-    // 1. Tạo bảng màu đầy đủ từ một màu gốc duy nhất
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: seedColor,
-      brightness: brightness,
-    );
+  // --- HỆ THỐNG MÀU SẮC CHÍNH (COLOR SCHEME) ---
+  // Sử dụng ColorScheme để có tính nhất quán cao
+  colorScheme: const ColorScheme.dark(
+    primary: primaryColor,
+    onPrimary: Colors.white,
+    primaryContainer: primaryContainerColor,
+    onPrimaryContainer: onTextColor,
+    secondary: primaryColor, // Có thể dùng màu khác nếu muốn
+    onSecondary: Colors.white,
+    surface: surfaceColor, // Màu cho Card, Dialog, Menu
+    onSurface: onTextColor,
+    error: Colors.redAccent,
+    onError: Colors.white,
+  ),
 
-    return ThemeData(
-      useMaterial3: true,
-      colorScheme: colorScheme,
+  // --- TÙY CHỈNH CHO CÁC WIDGET CỤ THỂ ---
 
-      // Tùy chỉnh theme mặc định cho Card
-      cardTheme: CardThemeData(
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-          ),
-        ),
-        // Màu mặc định cho Card sẽ hơi khác màu nền để tạo sự tách biệt
-        color:
-            (brightness == Brightness.dark)
-                ? colorScheme.surfaceContainer
-                : colorScheme.surface,
-      ),
+  // AppBar Theme: Giống màu nền, không có shadow
+  appBarTheme: const AppBarTheme(
+    backgroundColor: backgroundColor,
+    elevation: 0,
+    scrolledUnderElevation: 0, // Quan trọng để giữ màu khi cuộn
+    foregroundColor: onTextColor, // Màu cho tiêu đề và icon
+  ),
 
-      // Tùy chỉnh theme cho AppBar
-      appBarTheme: AppBarTheme(
-        // Làm cho AppBar hòa vào nền, giống như thiết kế của bạn
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        // Màu chữ và icon trên AppBar sẽ tự động được chọn (onSurface)
-        foregroundColor: colorScheme.onSurface,
-      ),
+  // Card Theme: Thiết lập màu nền và hình dạng mặc định cho Card
+  cardTheme: CardThemeData(
+    color: primaryContainerColor,
+    elevation: 0,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+    margin: const EdgeInsets.symmetric(vertical: 4),
+  ),
 
-      // Tùy chỉnh theme cho FloatingActionButton
-      floatingActionButtonTheme: FloatingActionButtonThemeData(
-        backgroundColor: colorScheme.tertiaryContainer,
-        foregroundColor: colorScheme.onTertiaryContainer,
-        elevation: 2,
-      ),
+  // Nút bấm chính (như nút '+' trong sidebar)
+  elevatedButtonTheme: ElevatedButtonThemeData(
+    style: ElevatedButton.styleFrom(
+      backgroundColor: primaryColor,
+      foregroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      padding: const EdgeInsets.symmetric(vertical: 16),
+    ),
+  ),
 
-      // Tùy chỉnh theme cho các nút
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: colorScheme.primary),
-      ),
+  // Nút bấm nổi (Floating Action Button)
+  floatingActionButtonTheme: const FloatingActionButtonThemeData(
+    backgroundColor: primaryColor,
+    foregroundColor: Colors.white,
+  ),
 
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: colorScheme.primary,
-          foregroundColor: colorScheme.onPrimary,
-        ),
-      ),
-    );
-  }
-}
+  // Checkbox Theme
+  checkboxTheme: CheckboxThemeData(
+    fillColor: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.selected)) {
+        return primaryColor; // Màu khi đã check
+      }
+      return onTextColor; // Màu của viền khi chưa check
+    }),
+    checkColor: WidgetStateProperty.all(Colors.white), // Màu của dấu check
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+  ),
+
+  // Icon Theme
+  iconTheme: const IconThemeData(
+    color: onTextColor,
+    size: 20,
+  ),
+  
+  // Theme cho TextField khi edit
+  inputDecorationTheme: InputDecorationTheme(
+    filled: true,
+    fillColor: backgroundColor.withValues(alpha: 0.5),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide.none,
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: const BorderSide(color: primaryColor),
+    ),
+  ),
+
+  // Theme cho всác menu (ví dụ menu Edit/Delete)
+  popupMenuTheme: PopupMenuThemeData(
+    color: surfaceColor,
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+  ),
+
+  // Theme cho Divider
+  dividerTheme: DividerThemeData(
+    color: Colors.white.withValues(alpha: 0.1),
+    thickness: 1,
+  ),
+);
+

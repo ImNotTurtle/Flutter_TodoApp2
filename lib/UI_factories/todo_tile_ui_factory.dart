@@ -8,7 +8,7 @@ class TodoTileUIFactory {
   final TodoItem todo;
   final bool isEditable;
   final bool isEditing;
-  final int indexInList;
+  // final int indexInList;
   final int level;
   final DropPosition? dropIndicatorPosition;
 
@@ -24,7 +24,7 @@ class TodoTileUIFactory {
     required this.todo,
     required this.isEditable,
     required this.isEditing,
-    required this.indexInList,
+    // required this.indexInList,
     required this.level,
     required this.dropIndicatorPosition,
     required this.onSaveChanges,
@@ -37,16 +37,7 @@ class TodoTileUIFactory {
 
   ThemeData get _theme => Theme.of(context);
 
-  // Color getBackgroundColor() {
-  //   switch (level) {
-  //     case 0:
-  //       return _theme.colorScheme.primaryContainer;
-  //     case 1:
-  //       return _theme.colorScheme.secondaryContainer;
-  //     default:
-  //       return _theme.colorScheme.surfaceBright;
-  //   }
-  // }
+  double calcLevelPadding(int level) => level * 24.0;
 
   Color getBackgroundColor() {
     // 1. Lấy màu gốc từ theme.
@@ -75,20 +66,13 @@ class TodoTileUIFactory {
   }
 
   Widget buildLeading() {
-    return SizedBox(
-      width: 42,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          if (isEditable) ...[
-            const Icon(Icons.drag_handle, size: 20, color: Colors.grey),
-            const SizedBox(width: 6),
-          ] else ...[
-            const SizedBox(width: 12),
-          ],
-
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (isEditable) ...[
+          const Icon(Icons.drag_handle, size: 16, color: Colors.grey),
           Text(
-            '${indexInList + 1}',
+            '${todo.orderIndex + 1}',
             style: TextStyle(
               color:
                   todo.isCompleted
@@ -97,8 +81,23 @@ class TodoTileUIFactory {
               fontSize: 12,
             ),
           ),
+          const SizedBox(width: 6),
+        ] else ...[
+          Padding(
+            padding: const EdgeInsets.only(left: 10.0),
+            child: Text(
+              '${todo.orderIndex + 1}',
+              style: TextStyle(
+                color:
+                    todo.isCompleted
+                        ? Colors.grey.shade600
+                        : Theme.of(context).textTheme.bodyLarge?.color,
+                fontSize: 12,
+              ),
+            ),
+          ),
         ],
-      ),
+      ],
     );
   }
 
@@ -166,7 +165,52 @@ class TodoTileUIFactory {
     );
   }
 
-  Widget buildSubTodoList(bool isEditable, List<String> childIds) {
+  Widget buildTitle(
+    FocusNode focusNode,
+    TextEditingController titleController, {
+    required void Function() onSubmitted,
+    required void Function() onTap,
+    required void Function() onDoubleTap,
+  }) {
+    return isEditing
+        ? TextField(
+          focusNode: focusNode,
+          controller: titleController,
+          autofocus: true,
+          maxLines: null,
+          decoration: InputDecoration(
+            focusedBorder: OutlineInputBorder(
+              borderSide: BorderSide(
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+                width: 2.0,
+              ),
+            ),
+            border: OutlineInputBorder(),
+            hintText: 'Enter title...',
+          ),
+          style: const TextStyle(fontSize: 16),
+          onSubmitted: (_) {
+            onSubmitted();
+          },
+        )
+        : GestureDetector(
+          onTap: isEditable ? null : onTap,
+          onDoubleTap: isEditable ? onDoubleTap : null,
+          child: Text(
+            todo.title.isEmpty ? '(No title)' : todo.title,
+            style: TextStyle(
+              fontSize: 16,
+              decoration: todo.isCompleted ? TextDecoration.lineThrough : null,
+              color:
+                  todo.isCompleted
+                      ? Colors.grey.shade600
+                      : Theme.of(context).textTheme.bodyLarge?.color,
+            ),
+          ),
+        );
+  }
+
+  Widget buildSubTodoList(List<String> childIds) {
     return ListView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -178,16 +222,18 @@ class TodoTileUIFactory {
           todoId: childId,
           groupId: todo.groupId,
           isEditable: isEditable,
-          indexInList: index,
           level: level + 1,
         );
       },
     );
+
+    
   }
 
   Widget buildExpandButton(bool isExpanded, void Function() onPress) {
     return SizedBox(
-      width: 24,
+      width: 20,
+      height: 20,
       child: IconButton(
         padding: EdgeInsets.zero,
         icon: Icon(
@@ -211,8 +257,7 @@ class TodoTileUIFactory {
           children: [
             if (dropIndicatorPosition == DropPosition.before)
               _buildDropIndicator(),
-            // Draggable không tự kích hoạt, nó đợi listener
-            Draggable<String>(
+            LongPressDraggable<String>(
               data: todo.id,
               feedback: Material(
                 elevation: 4.0,
@@ -237,10 +282,23 @@ class TodoTileUIFactory {
     );
   }
 
-  Widget buildAddSubTaskButton(double levelPadding, void Function() onPress) {
+  Widget buildAddSubTaskButton(int level, void Function() onPress) {
+    final foregroundColor = Theme.of(context).colorScheme.onSurface;
     return Padding(
-      padding: EdgeInsets.fromLTRB(levelPadding, 4.0, 4.0, 4.0),
-      child: Card(child: IconButton(onPressed: onPress, icon: Icon(Icons.add))),
+      padding: EdgeInsets.fromLTRB(calcLevelPadding(level), 4.0, 4.0, 4.0),
+      child: SizedBox(
+        height: 40,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            side: BorderSide(color: foregroundColor.withValues(alpha: 0.5)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(4.0),
+            ),
+          ),
+          onPressed: onPress,
+          child: Icon(Icons.add, size: 24, color: foregroundColor),
+        ),
+      ),
     );
   }
 }

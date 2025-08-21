@@ -13,14 +13,12 @@ class TodoTile extends ConsumerStatefulWidget {
     required this.todoId,
     required this.groupId,
     required this.isEditable,
-    required this.indexInList,
     this.level = 0,
   });
 
   final String todoId;
   final String groupId;
   final bool isEditable;
-  final int indexInList;
   final int level;
 
   @override
@@ -32,6 +30,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
   bool _isExpanded = true;
   final _titleController = TextEditingController();
   DropPosition? _dropIndicatorPosition;
+  final _focusNode = FocusNode();
 
   late final TodoTileController _controller;
 
@@ -50,6 +49,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
   @override
   void dispose() {
     _titleController.dispose();
+    _focusNode.dispose();
     super.dispose();
   }
 
@@ -67,7 +67,8 @@ class _TodoTileState extends ConsumerState<TodoTile> {
     if (todo == null || todo.isError) {
       return const SizedBox.shrink();
     }
-
+    
+    //Update controller text 
     if (!_isEditing && _titleController.text != todo.title) {
       _titleController.text = todo.title;
     }
@@ -85,7 +86,6 @@ class _TodoTileState extends ConsumerState<TodoTile> {
       todo: todo,
       isEditable: widget.isEditable,
       isEditing: _isEditing,
-      indexInList: widget.indexInList,
       level: widget.level,
       dropIndicatorPosition: _dropIndicatorPosition,
       onSaveChanges: () {
@@ -106,65 +106,39 @@ class _TodoTileState extends ConsumerState<TodoTile> {
     );
 
     final tileContent = Card(
-      margin: EdgeInsets.only(left: widget.level * 16.0, top: 4, bottom: 4),
+      margin: EdgeInsets.only(
+        left: uiFactory.calcLevelPadding(widget.level),
+        top: 4,
+        bottom: 4,
+      ),
       color: uiFactory.getBackgroundColor(),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           uiFactory.buildLeading(),
           if (hasChildren)
-            uiFactory.buildExpandButton(
-              _isExpanded,
-              () => setState(() => _isExpanded = !_isExpanded),
-            )
-          else
-            const SizedBox(width: 24),
+            Padding(
+              padding: EdgeInsets.only(left: 4.0),
+              child: uiFactory.buildExpandButton(
+                _isExpanded,
+                () => setState(() => _isExpanded = !_isExpanded),
+              ),
+            ),
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8.0),
-              child:
-                  _isEditing
-                      ? TextField(
-                        controller: _titleController,
-                        autofocus: true,
-                        maxLines: null,
-                        decoration: const InputDecoration.collapsed(
-                          hintText: 'Enter title...',
-                        ),
-                        style: const TextStyle(fontSize: 16),
-                        onSubmitted: (_) => _controller.saveChanges(todo),
-                      )
-                      : GestureDetector(
-                        onTap:
-                            widget.isEditable
-                                ? null
-                                : () => _controller.toggleComplete(todo),
-                        onDoubleTap:
-                            widget.isEditable
-                                ? () => setState(() => _isEditing = true)
-                                : null,
-                        child: Text(
-                          todo.title.isEmpty ? '(No title)' : todo.title,
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight:
-                                widget.level == 0
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                            decoration:
-                                todo.isCompleted
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                            color:
-                                todo.isCompleted
-                                    ? Colors.grey.shade600
-                                    : Theme.of(
-                                      context,
-                                    ).textTheme.bodyLarge?.color,
-                          ),
-                        ),
-                      ),
+              padding: const EdgeInsets.fromLTRB(8.0, 2.0, 0, 2.0),
+              child: uiFactory.buildTitle(
+                _focusNode,
+                _titleController,
+                onSubmitted: () {
+                  _controller.saveChanges(todo);
+                },
+                onTap: () {
+                  _controller.toggleComplete(todo);
+                },
+                onDoubleTap: () {
+                  setState(() => _isEditing = true);
+                },
+              ),
             ),
           ),
           uiFactory.buildTrailingActions(),
@@ -172,6 +146,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
       ),
     );
 
+    //Decide whether to wrap draggable around the tile or not
     Widget finalTile =
         widget.isEditable
             ? uiFactory.buildDraggableAndTargetWrapper(
@@ -207,22 +182,12 @@ class _TodoTileState extends ConsumerState<TodoTile> {
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // if (widget.level < 2) ...[
-                uiFactory.buildSubTodoList(widget.isEditable, childIds),
-                if (widget.isEditable)
-                  //add sub button will have the same level as the children todo
-                  uiFactory.buildAddSubTaskButton(
-                    (widget.level + 1) * 16.0,
-                    () {
-                      _controller.addSubtodo(todo.id, _isExpanded);
-                    },
-                  ),
-              // ] else ...[
-              //   Padding(
-              //     padding: EdgeInsets.only(left: (widget.level + 1) * 16.0,),
-              //     child: IconButton(onPressed: () {}, icon: Icon(Icons.more_horiz)),
-              //   ),
-              // ],
+              uiFactory.buildSubTodoList(childIds),
+              if (widget.isEditable)
+                //add sub button will have the same level as the children todo
+                uiFactory.buildAddSubTaskButton(widget.level + 1, () {
+                  _controller.addSubtodo(todo.id, _isExpanded);
+                }),
             ],
           ),
       ],

@@ -119,6 +119,8 @@ class TodoGroupSidebar extends ConsumerWidget {
                       style: TextStyle(
                         fontWeight:
                             isSelected ? FontWeight.bold : FontWeight.normal,
+                        color:
+                            Theme.of(context).colorScheme.onSecondaryContainer,
                       ),
                     ),
                     selected: isSelected,

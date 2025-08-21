@@ -56,33 +56,31 @@ class TodoGroupNotifier extends AsyncNotifier<List<TodoGroup>> {
     }
   }
 
-  /// Xóa một group, áp dụng logic rollback an toàn.
+  /// Xóa một group và cập nhật UI sau khi thành công.
   Future<void> deleteGroup(String groupId) async {
     final supabaseService = ref.read(supabaseServiceProvider);
-
     final groups = state.valueOrNull;
     if (groups == null) return;
 
-    // 1. Sao lưu trạng thái gốc
-    final originalState = groups.map((g) => g.copyWith()).toList();
-
-    // Vô hiệu hóa provider con
-    ref.invalidate(todoProvider(groupId));
-
-    // 2. Cập nhật UI lạc quan
-    final optimisticState =
-        originalState.where((g) => g.id != groupId).toList();
-    state = AsyncData(optimisticState);
+    state = const AsyncLoading<List<TodoGroup>>().copyWithPrevious(state);
 
     try {
-      // 3. Gọi API
       await supabaseService.deleteTodoGroup(groupId);
+
+      // Vô hiệu hóa provider con để dọn dẹp
+      ref.invalidate(todoProvider(groupId));
+
+      // NẾU thành công, cập nhật lại UI bằng cách lọc ra group đã xóa
+      final currentState = state.valueOrNull ?? [];
+      final newState = currentState.where((g) => g.id != groupId).toList();
+      state = AsyncData(newState);
     } catch (e, stackTrace) {
       log('Failed to delete group: $e');
-      // 4. Nếu thất bại, rollback về trạng thái gốc
-      state = AsyncData(originalState);
-      // Sau đó phát ra lỗi
-      state = AsyncError(e, stackTrace);
+      // Nếu thất bại, phát ra lỗi trong khi vẫn giữ lại dữ liệu cũ
+      state = AsyncValue<List<TodoGroup>>.error(
+        e,
+        stackTrace,
+      ).copyWithPrevious(state);
     }
   }
 
