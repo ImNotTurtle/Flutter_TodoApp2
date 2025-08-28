@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:todo_app/models/todo_group.dart';
 import 'package:todo_app/models/todo_item.dart';
-import 'package:url_strategy/url_strategy.dart';
 
 class SupabaseService {
   static final SupabaseService instance = SupabaseService._internal();
@@ -19,9 +18,6 @@ class SupabaseService {
       log("SupabaseService: đã init, bỏ qua.");
       return;
     }
-
-    // Cấu hình URL cho web để loại bỏ dấu '#'
-    setPathUrlStrategy();
 
     await Supabase.initialize(url: url, anonKey: anonKey);
     _supabase = Supabase.instance.client;

@@ -8,9 +8,10 @@ class TodoTileUIFactory {
   final TodoItem todo;
   final bool isEditable;
   final bool isEditing;
-  // final int indexInList;
   final int level;
   final DropPosition? dropIndicatorPosition;
+  final Function(DragUpdateDetails)? onDragUpdate;
+  final Function()? onDragEnd;
 
   final VoidCallback onSaveChanges;
   final VoidCallback onCancelChanges;
@@ -24,7 +25,6 @@ class TodoTileUIFactory {
     required this.todo,
     required this.isEditable,
     required this.isEditing,
-    // required this.indexInList,
     required this.level,
     required this.dropIndicatorPosition,
     required this.onSaveChanges,
@@ -33,6 +33,8 @@ class TodoTileUIFactory {
     required this.onAddSubtodo,
     required this.onDeleteTodo,
     required this.onToggleComplete,
+    this.onDragUpdate,
+    this.onDragEnd,
   });
 
   ThemeData get _theme => Theme.of(context);
@@ -70,18 +72,10 @@ class TodoTileUIFactory {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (isEditable) ...[
-          const Icon(Icons.drag_handle, size: 16, color: Colors.grey),
-          Text(
-            '${todo.orderIndex + 1}',
-            style: TextStyle(
-              color:
-                  todo.isCompleted
-                      ? Colors.grey.shade600
-                      : Theme.of(context).textTheme.bodyLarge?.color,
-              fontSize: 12,
-            ),
+          Padding(
+            padding: const EdgeInsets.only(left: 10.0),
+            child: const Icon(Icons.drag_handle, size: 16, color: Colors.grey),
           ),
-          const SizedBox(width: 6),
         ] else ...[
           Padding(
             padding: const EdgeInsets.only(left: 10.0),
@@ -156,9 +150,14 @@ class TodoTileUIFactory {
 
       child: Container(
         height: 20,
+
         margin: const EdgeInsets.symmetric(vertical: 2),
         decoration: BoxDecoration(
-          color: _theme.tabBarTheme.indicatorColor,
+          color:
+              dropIndicatorPosition == DropPosition.before
+                  ? Colors.green
+                  : Colors.blue,
+          // color: _theme.tabBarTheme.indicatorColor,
           borderRadius: BorderRadius.circular(2),
         ),
       ),
@@ -223,11 +222,11 @@ class TodoTileUIFactory {
           groupId: todo.groupId,
           isEditable: isEditable,
           level: level + 1,
+          onDragUpdate: onDragUpdate,
+          onDragEnd: onDragEnd,
         );
       },
     );
-
-    
   }
 
   Widget buildExpandButton(bool isExpanded, void Function() onPress) {
@@ -259,6 +258,13 @@ class TodoTileUIFactory {
               _buildDropIndicator(),
             LongPressDraggable<String>(
               data: todo.id,
+              onDragUpdate: (details) {
+                onDragUpdate?.call(details);
+              },
+              onDragEnd: (details) {
+                onDragEnd?.call();
+              },
+              dragAnchorStrategy: pointerDragAnchorStrategy,
               feedback: Material(
                 elevation: 4.0,
                 child: ConstrainedBox(

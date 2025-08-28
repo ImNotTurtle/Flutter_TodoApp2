@@ -4,22 +4,27 @@ import 'package:todo_app/UI_factories/todo_tile_ui_factory.dart';
 import 'package:todo_app/controllers/todo_tile_controller.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/providers/todo_provider.dart';
+import 'package:todo_app/providers/ui_state_provider.dart';
 
 enum DropPosition { before, after, on }
 
 class TodoTile extends ConsumerStatefulWidget {
+  final String todoId;
+  final String groupId;
+  final bool isEditable;
+  final int level;
+  final Function(DragUpdateDetails)? onDragUpdate;
+  final Function()? onDragEnd;
+
   const TodoTile({
     super.key,
     required this.todoId,
     required this.groupId,
     required this.isEditable,
     this.level = 0,
+    this.onDragUpdate,
+    this.onDragEnd,
   });
-
-  final String todoId;
-  final String groupId;
-  final bool isEditable;
-  final int level;
 
   @override
   ConsumerState<TodoTile> createState() => _TodoTileState();
@@ -27,7 +32,6 @@ class TodoTile extends ConsumerStatefulWidget {
 
 class _TodoTileState extends ConsumerState<TodoTile> {
   bool _isEditing = false;
-  bool _isExpanded = true;
   final _titleController = TextEditingController();
   DropPosition? _dropIndicatorPosition;
   final _focusNode = FocusNode();
@@ -67,8 +71,10 @@ class _TodoTileState extends ConsumerState<TodoTile> {
     if (todo == null || todo.isError) {
       return const SizedBox.shrink();
     }
-    
-    //Update controller text 
+    final expandedIds = ref.watch(expandedTodosProvider);
+    final isExpanded = expandedIds.contains(todo.id);
+
+    //Update controller text
     if (!_isEditing && _titleController.text != todo.title) {
       _titleController.text = todo.title;
     }
@@ -100,9 +106,11 @@ class _TodoTileState extends ConsumerState<TodoTile> {
             _titleController.text = todo.title;
           }),
       onStartEditing: () => setState(() => _isEditing = true),
-      onAddSubtodo: () => _controller.addSubtodo(todo.id, _isExpanded),
+      onAddSubtodo: () => _controller.addSubtodo(todo.id, isExpanded),
       onDeleteTodo: () => _controller.deleteTodo(todo.id),
       onToggleComplete: () => _controller.toggleComplete(todo),
+      onDragUpdate: widget.onDragUpdate,
+      onDragEnd: widget.onDragEnd
     );
 
     final tileContent = Card(
@@ -118,10 +126,9 @@ class _TodoTileState extends ConsumerState<TodoTile> {
           if (hasChildren)
             Padding(
               padding: EdgeInsets.only(left: 4.0),
-              child: uiFactory.buildExpandButton(
-                _isExpanded,
-                () => setState(() => _isExpanded = !_isExpanded),
-              ),
+              child: uiFactory.buildExpandButton(isExpanded, () {
+                _controller.toggleExpand(todo.id, isExpanded);
+              }),
             ),
           Expanded(
             child: Padding(
@@ -133,7 +140,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
                   _controller.saveChanges(todo);
                 },
                 onTap: () {
-                  _controller.toggleComplete(todo);
+                  _controller.toggleExpand(todo.id, isExpanded);
                 },
                 onDoubleTap: () {
                   setState(() => _isEditing = true);
@@ -178,7 +185,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         finalTile,
-        if (_isExpanded && hasChildren)
+        if (isExpanded && hasChildren)
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -186,7 +193,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
               if (widget.isEditable)
                 //add sub button will have the same level as the children todo
                 uiFactory.buildAddSubTaskButton(widget.level + 1, () {
-                  _controller.addSubtodo(todo.id, _isExpanded);
+                  _controller.addSubtodo(todo.id, isExpanded);
                 }),
             ],
           ),

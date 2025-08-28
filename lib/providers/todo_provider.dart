@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
+import 'package:todo_app/providers/ui_state_provider.dart';
 import 'package:todo_app/services/supabase_service.dart';
 import 'package:todo_app/widgets/todo_tile.dart';
 
@@ -166,14 +167,15 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
           }).toList();
     }
 
+    final idsToDelete = [...childrenIds, itemId];
+
     // --- Xoá tất cả todo con và chính todo cần xoá ---
     currentList =
-        currentList
-            .where(
-              (item) =>
-                  childrenIds.contains(item.id) == false && item.id != itemId,
-            )
-            .toList();
+        currentList.where((item) => !idsToDelete.contains(item.id)).toList();
+
+    ref
+        .read(expandedTodosProvider.notifier)
+        .update((state) => state..removeAll(idsToDelete));
 
     state = AsyncData(currentList);
   }
