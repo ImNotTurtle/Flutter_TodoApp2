@@ -10,6 +10,7 @@ class TodoTileUIFactory {
   final bool isEditing;
   final int level;
   final DropPosition? dropIndicatorPosition;
+  final VoidCallback? onDragStarted;
   final Function(DragUpdateDetails)? onDragUpdate;
   final Function()? onDragEnd;
 
@@ -33,6 +34,7 @@ class TodoTileUIFactory {
     required this.onAddSubtodo,
     required this.onDeleteTodo,
     required this.onToggleComplete,
+    this.onDragStarted,
     this.onDragUpdate,
     this.onDragEnd,
   });
@@ -140,25 +142,22 @@ class TodoTileUIFactory {
   }
 
   Widget _buildDropIndicator() {
-    return DottedBorder(
-      options: RoundedRectDottedBorderOptions(
-        radius: const Radius.circular(8),
-        color: _theme.colorScheme.inversePrimary, // Màu viền
-        strokeWidth: 2,
-        dashPattern: const [8, 6], // Kiểu đứt nét [nét liền, khoảng trống]
-      ),
-
-      child: Container(
-        height: 20,
-
-        margin: const EdgeInsets.symmetric(vertical: 2),
-        decoration: BoxDecoration(
-          color:
-              dropIndicatorPosition == DropPosition.before
-                  ? Colors.green
-                  : Colors.blue,
-          // color: _theme.tabBarTheme.indicatorColor,
-          borderRadius: BorderRadius.circular(2),
+    return Padding(
+      padding: EdgeInsets.only(left: calcLevelPadding(level)),
+      child: DottedBorder(
+        options: RoundedRectDottedBorderOptions(
+          radius: const Radius.circular(8),
+          color: _theme.colorScheme.inversePrimary, // Màu viền
+          strokeWidth: 2,
+          dashPattern: const [8, 6], // Kiểu đứt nét [nét liền, khoảng trống]
+        ),
+        child: Container(
+          height: 25,
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          decoration: BoxDecoration(
+            color: _theme.tabBarTheme.indicatorColor,
+            borderRadius: BorderRadius.circular(2),
+          ),
         ),
       ),
     );
@@ -250,23 +249,33 @@ class TodoTileUIFactory {
     required bool Function(DragTargetDetails<String>) onWillAccept,
     required Function(String?) onLeave,
   }) {
+    // Thêm một lớp bọc để vẽ viền highlight khi thả "on"
+    Widget tileWithHighlight = Container(
+      decoration: BoxDecoration(
+        // Nếu vị trí thả là "on", hiển thị viền highlight
+        border:
+            dropIndicatorPosition == DropPosition.on
+                ? Border.all(color: Colors.blue, width: 2)
+                : null,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: child,
+    );
+
     return DragTarget<String>(
       builder: (context, candidateData, rejectedData) {
         return Column(
           children: [
+            // Hiển thị preview "thả ở trên"
             if (dropIndicatorPosition == DropPosition.before)
               _buildDropIndicator(),
-            LongPressDraggable<String>(
+
+            Draggable<String>(
               data: todo.id,
-              onDragUpdate: (details) {
-                onDragUpdate?.call(details);
-              },
-              onDragEnd: (details) {
-                onDragEnd?.call();
-              },
               dragAnchorStrategy: pointerDragAnchorStrategy,
               feedback: Material(
                 elevation: 4.0,
+                color: Colors.transparent,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxWidth: MediaQuery.of(context).size.width * 0.7,
@@ -274,9 +283,16 @@ class TodoTileUIFactory {
                   child: child,
                 ),
               ),
+              onDragStarted: onDragStarted,
+              onDragEnd: (_) {
+                onDragEnd?.call();
+              },
               childWhenDragging: Opacity(opacity: 0.5, child: child),
-              child: child,
+              // Hiển thị tile đã được bọc highlight
+              child: tileWithHighlight,
             ),
+
+            // Hiển thị preview "thả ở dưới"
             if (dropIndicatorPosition == DropPosition.after)
               _buildDropIndicator(),
           ],

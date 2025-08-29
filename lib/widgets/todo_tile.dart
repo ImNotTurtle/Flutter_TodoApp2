@@ -13,6 +13,7 @@ class TodoTile extends ConsumerStatefulWidget {
   final String groupId;
   final bool isEditable;
   final int level;
+  final VoidCallback? onDragStarted;
   final Function(DragUpdateDetails)? onDragUpdate;
   final Function()? onDragEnd;
 
@@ -22,6 +23,7 @@ class TodoTile extends ConsumerStatefulWidget {
     required this.groupId,
     required this.isEditable,
     this.level = 0,
+    this.onDragStarted,
     this.onDragUpdate,
     this.onDragEnd,
   });
@@ -109,6 +111,7 @@ class _TodoTileState extends ConsumerState<TodoTile> {
       onAddSubtodo: () => _controller.addSubtodo(todo.id, isExpanded),
       onDeleteTodo: () => _controller.deleteTodo(todo.id),
       onToggleComplete: () => _controller.toggleComplete(todo),
+      onDragStarted: widget.onDragStarted,
       onDragUpdate: widget.onDragUpdate,
       onDragEnd: widget.onDragEnd
     );

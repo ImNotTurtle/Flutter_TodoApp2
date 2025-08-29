@@ -234,12 +234,15 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
   }) {
     final newList = List<TodoItem>.from(currentList);
 
-    var siblings =
+    //1. Find siblings of the same parent
+    final siblings =
         newList.where((i) => i.parentId == draggedItem.parentId).toList();
     siblings.sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
 
+    //2. Remove dragged item
     siblings.removeWhere((i) => i.id == draggedItem.id);
 
+    //3. Find index to insert
     final targetIndexInSiblings = siblings.indexWhere(
       (i) => i.id == targetItem.id,
     );
@@ -247,6 +250,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
       return currentList; // Không tìm thấy, không thay đổi
     }
 
+    //4. Insert draggedItem
     siblings.insert(
       position == DropPosition.before
           ? targetIndexInSiblings
@@ -254,6 +258,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
       draggedItem,
     );
 
+    //5. Update order index of siblings
     for (int i = 0; i < siblings.length; i++) {
       final itemToUpdate = siblings[i];
       final originalItemIndex = newList.indexWhere(
@@ -263,6 +268,16 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
         newList[originalItemIndex] = itemToUpdate.copyWith(orderIndex: i);
       }
     }
+
+    //6. Update subIds of parent
+    final parentIndex = newList.indexWhere((i) => i.id == draggedItem.parentId);
+    if (parentIndex != -1) {
+      newList[parentIndex].subTodoIds.clear();
+      newList[parentIndex].subTodoIds.addAll(
+        siblings.map((i) => i.id).toList(),
+      );
+    }
+
     return newList;
   }
 
@@ -349,7 +364,6 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     if (draggedItem.isError ||
         targetItem.isError ||
         draggedItemId == targetItemId) {
-      print('return by error');
       return;
     }
 

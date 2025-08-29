@@ -20,13 +20,14 @@ class TodoList extends ConsumerStatefulWidget {
 
 class _TodoListState extends ConsumerState<TodoList> {
   final ScrollController _scrollController = ScrollController();
-  Timer? _dragScrollTimer;
+  Timer? _autoScrollTimer;
   final GlobalKey _listViewKey = GlobalKey();
+  bool _isDragging = false;
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _dragScrollTimer?.cancel();
+    _autoScrollTimer?.cancel();
     super.dispose();
   }
 
@@ -48,110 +49,105 @@ class _TodoListState extends ConsumerState<TodoList> {
           return const Center(child: Text('This list is empty.'));
         }
 
-        return ListView.builder(
-          key: _listViewKey,
-          controller: _scrollController,
-          itemCount: rootItems.length + 1,
-          shrinkWrap: true,
-          padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-          itemBuilder: (ctx, index) {
-            if (index == rootItems.length) {
-              return const SizedBox(height: 120);
-            }
-            final todo = rootItems[index];
-            return TodoTile(
-              key: ValueKey(todo.id),
-              todoId: todo.id,
-              groupId: widget.groupId,
-              isEditable: widget.isEditable,
-              onDragUpdate: _handleDragUpdate,
-              onDragEnd: _stopScrolling,
-            );
-          },
+        return Listener(
+          onPointerMove: _handlePointerMove,
+          child: ListView.builder(
+            key: _listViewKey,
+            controller: _scrollController,
+            itemCount: rootItems.length + 1,
+            // shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            itemBuilder: (ctx, index) {
+              if (index == rootItems.length) {
+                return const SizedBox(height: 250);
+              }
+              final todo = rootItems[index];
+              return TodoTile(
+                key: ValueKey(todo.id),
+                todoId: todo.id,
+                groupId: widget.groupId,
+                isEditable: widget.isEditable,
+                onDragEnd: _onDragEnd,
+                onDragStarted: _onDragStarted,
+              );
+            },
+          ),
         );
       },
     );
   }
 
-  // Trong file todo_list.dart -> class _TodoListState
-  // PHIÊN BẢN CUỐI CÙNG CHO HÀM _handleDragUpdate
-  void _handleDragUpdate(DragUpdateDetails details) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      const double edgeSize = 100.0;
+  int? _scrollDirection; // null = stop, true = down, false = up
 
-      // Kiểm tra phòng thủ: chỉ chạy khi có thông tin layout hợp lệ
-      final renderBox =
-          _listViewKey.currentContext?.findRenderObject() as RenderBox?;
-      if (renderBox == null || !renderBox.hasSize) {
+  // --- LOGIC AUTO-SCROLL ĐÃ ĐƯỢC TÁI CẤU TRÚC ---
+
+  void _handlePointerMove(PointerMoveEvent event) {
+    // Chỉ xử lý nếu đang trong quá trình kéo
+    if (!_isDragging) return;
+
+    const double edgeSize = 100.0;
+    final renderBox =
+        _listViewKey.currentContext?.findRenderObject() as RenderBox?;
+    if (renderBox == null || !renderBox.hasSize) return;
+
+    final size = renderBox.size;
+    final position = renderBox.localToGlobal(Offset.zero);
+
+    final topEdge = position.dy;
+    final bottomEdge = topEdge + size.height;
+    final pointerPosition = event.position.dy; // Lấy vị trí từ PointerEvent
+
+    // Cập nhật "ý định" cuộn
+    if (pointerPosition < topEdge + edgeSize) {
+      _scrollDirection = -1;
+    } else if (pointerPosition > bottomEdge - edgeSize) {
+      _scrollDirection = 1;
+    } else {
+      _scrollDirection = 0;
+    }
+    _ensureTimerIsRunning();
+  }
+
+  // onDragEnd giờ đây sẽ được gọi bởi Draggable
+  void _onDragEnd() {
+    _isDragging = false;
+    _scrollDirection = 0;
+  }
+
+  // onDragStarted sẽ được gọi bởi Draggable
+  void _onDragStarted() {
+    setState(() {
+      _isDragging = true;
+    });
+  }
+
+  // Hàm này đảm bảo chỉ có 1 timer chạy và thực hiện logic
+  void _ensureTimerIsRunning() {
+    if (_autoScrollTimer?.isActive ?? false) return;
+
+    _autoScrollTimer = Timer.periodic(const Duration(milliseconds: 20), (
+      timer,
+    ) {
+      // Nếu ý định là dừng, hủy timer và thoát
+      if (_scrollDirection == 0) {
+        timer.cancel();
+        _autoScrollTimer = null;
         return;
       }
 
-      final size = renderBox.size;
-      final position = renderBox.localToGlobal(Offset.zero);
-
-      final topEdge = position.dy;
-      final bottomEdge = topEdge + size.height;
-      final fingerPosition = details.globalPosition.dy;
-
-      // Kiểm tra xem có thể cuộn lên được không TRƯỚC KHI bắt đầu
-      if (fingerPosition < topEdge + edgeSize &&
+      const double scrollAmount = 15.0;
+      final canScrollUp =
           _scrollController.position.pixels >
-              _scrollController.position.minScrollExtent) {
-        _startScrolling(isDown: false);
-        print('scroll up');
-      }
-      // Kiểm tra xem có thể cuộn xuống được không TRƯỚC KHI bắt đầu
-      else if (fingerPosition > bottomEdge - edgeSize &&
+          _scrollController.position.minScrollExtent;
+      final canScrollDown =
           _scrollController.position.pixels <
-              _scrollController.position.maxScrollExtent) {
-        _startScrolling(isDown: true);
-        print('scroll down');
-      }
-      // Nếu không nằm trong vùng nóng hoặc đã chạm giới hạn, dừng lại
-      else {
-        _stopScrolling();
+          _scrollController.position.maxScrollExtent;
+
+      if (_scrollDirection == 1 && canScrollDown) {
+        _scrollController.jumpTo(_scrollController.offset + scrollAmount);
+      } else if (_scrollDirection == -1 && canScrollUp) {
+        _scrollController.jumpTo(_scrollController.offset - scrollAmount);
       }
     });
-  }
-
-  void _startScrolling({required bool isDown}) {
-    if (_dragScrollTimer?.isActive ?? false) return;
-
-    const double scrollAmount = 15.0;
-
-    _dragScrollTimer = Timer.periodic(const Duration(milliseconds: 20), (
-      timer,
-    ) {
-      double newOffset;
-      if (isDown) {
-        if (_scrollController.offset >=
-            _scrollController.position.maxScrollExtent) {
-          _stopScrolling();
-          return;
-        }
-        newOffset = (_scrollController.offset + scrollAmount).clamp(
-          0.0,
-          _scrollController.position.maxScrollExtent,
-        );
-      } else {
-        if (_scrollController.offset <=
-            _scrollController.position.minScrollExtent) {
-          _stopScrolling();
-          return;
-        }
-        newOffset = (_scrollController.offset - scrollAmount).clamp(
-          0.0,
-          _scrollController.position.maxScrollExtent,
-        );
-      }
-
-      _scrollController.jumpTo(newOffset);
-    });
-  }
-
-  void _stopScrolling() {
-    // print('stop scroll');
-    _dragScrollTimer?.cancel();
-    _dragScrollTimer = null;
   }
 }
