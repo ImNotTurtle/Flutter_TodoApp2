@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:todo_app/models/todo_item.dart';
 import 'package:todo_app/providers/ui_state_provider.dart';
 import 'package:todo_app/services/supabase_service.dart';
+import 'package:todo_app/services/sync_state_service.dart';
 import 'package:todo_app/widgets/todo_tile.dart';
 
 class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
@@ -122,8 +123,10 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     state = AsyncData(optimisticList);
 
     // BƯỚC 2: ĐỒNG BỘ VỚI SUPABASE TRONG NỀN
+    SyncStatusService.instance.startSync();
     try {
       await supabaseService.upsertTodoItem(updatedItem);
+      SyncStatusService.instance.setSuccess(message: 'Cập nhật trạng thái todo thành công');
     } catch (e, stackTrace) {
       // BƯỚC 3: KHÔI PHỤC LẠI STATE CŨ NẾU THẤT BẠI (ROLLBACK)
 
@@ -132,6 +135,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
         e,
         stackTrace,
       ).copyWithPrevious(AsyncData(originalList));
+      SyncStatusService.instance.setError(message: 'Cập nhật trạng thái todo thất bại.');
     }
   }
 
@@ -200,6 +204,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
     state = const AsyncData([]);
 
     // --- BƯỚC 2: ĐỒNG BỘ VỚI SUPABASE TRONG NỀN ---
+    SyncStatusService.instance.startSync();
     try {
       // 2a. Chuẩn bị danh sách các tác vụ xóa
       final List<Future> deleteTasks = [];
@@ -212,6 +217,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
 
       // Nếu thành công, cập nhật lại trạng thái backup
       _initialItems = [];
+      SyncStatusService.instance.setSuccess(message: 'Xoá tất cả todo trong nhóm thành công');
     } catch (e, stackTrace) {
       // --- BƯỚC 3: KHÔI PHỤC LẠI STATE CŨ NẾU THẤT BẠI (ROLLBACK) ---
 
@@ -220,6 +226,7 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
         e,
         stackTrace,
       ).copyWithPrevious(AsyncData(originalList));
+      SyncStatusService.instance.setError(message: 'Xoá tất cả todo trong nhóm thất bại.');
     }
   }
 
@@ -444,14 +451,17 @@ class TodoNotifier extends FamilyAsyncNotifier<List<TodoItem>, String> {
 
     if (dbTasks.isEmpty) return;
 
+    SyncStatusService.instance.startSync();
     // state = const AsyncLoading();
     try {
       await Future.wait(dbTasks);
       // ref.invalidateSelf(); // Tải lại dữ liệu từ server sau khi lưu thành công
       // await future;
       _initialItems = currentFlatList.map((item) => item.copyWith()).toList();
+      SyncStatusService.instance.setSuccess();
     } catch (e, stackTrace) {
       state = AsyncError(e, stackTrace);
+      SyncStatusService.instance.setError(message: 'Lưu thay đổi thất bại.');
     }
   }
 
